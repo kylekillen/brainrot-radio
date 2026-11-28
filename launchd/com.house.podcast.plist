@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.house.podcast</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/bin/bash</string>
+		<string>-c</string>
+		<string>cd /Users/kylekillen/brainrot-radio &amp;&amp; source venv/bin/activate &amp;&amp; { exec /bin/bash generate-episode.sh; }</string>
+	</array>
+	<key>StartCalendarInterval</key>
+	<array>
+		<dict><key>Hour</key><integer>4</integer><key>Minute</key><integer>0</integer></dict>
+	</array>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>HOME</key>
+		<string>/Users/kylekillen</string>
+		<key>PATH</key>
+		<string>/Users/kylekillen/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+		<key>LANG</key>
+		<string>en_US.UTF-8</string>
+	</dict>
+	<key>StandardOutPath</key>
+	<string>/Users/kylekillen/brainrot-radio/logs/com.house.podcast.log</string>
+	<key>StandardErrorPath</key>
+	<string>/Users/kylekillen/brainrot-radio/logs/com.house.podcast.log</string>
+</dict>
+</plist>

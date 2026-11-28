@@ -350,7 +350,8 @@ def _notify_published(title: str, mp3_url: str = ""):
     router-pilot logs (~/.observer/data/router-pilot/podcast/) carry
     kyle_signal: null.
     """
-    if os.getenv("PUBLISH_NO_TELEGRAM") == "1":
+    # Off since 2026-11-28: Kyle reads only the Claude app.
+    if os.getenv("PUBLISH_TELEGRAM") != "1":
         return
     env_file = os.path.expanduser("~/.config/personal-os/telegram.env")
     token = chat = ""

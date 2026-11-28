@@ -1,5 +1,8 @@
 # Brainrot Radio
 
+> Killen Time's live setup (2026-11-28): launchd `com.house.podcast` (4:00) and `com.house.podcast-check`;
+> all writing is Claude sonnet via `bin/sandboxed-claude.sh`. See CLAUDE.md. Older docs below are generic.
+
 **Fully automated, AI-generated daily podcast.** Claude Code writes the script, Kokoro renders the voices, and the whole thing publishes to a podcast RSS feed — zero human intervention.
 
 Built for [Killen Time](https://kylekillen.github.io/killen-time-podcast/), a daily news show covering AI, prediction markets, NBA, entertainment, and economics/culture. Two AI hosts (Basil and Brooke) discuss the day's stories with editorial depth, pulling from 40+ RSS feeds, 30+ podcasts, and 25+ Substacks.

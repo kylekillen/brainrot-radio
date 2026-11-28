@@ -16,11 +16,10 @@
 # State file: $RG_DIR/run-state-<RUN_ID>.env, key=value lines, written atomically.
 #   state=running|ok|standdown|failed   pid  run_id  date  started  heartbeat  step  rc  reason  alarmed
 #
-# Alarms go through the fleet's alarm pipeline (raise-alarm.sh -> responder dispatches an
-# investigating agent). --no-telegram: Telegram is off on purpose (Kyle, 2026-09-23).
+# Alarms go to ~/house/ops/alerts.log through bin/house-alert.sh.
 
 RG_DIR="${RG_DIR:-/Users/kylekillen/brainrot-radio/.tmp}"
-RG_ALARM_BIN="${RG_ALARM_BIN:-$HOME/.claude/scripts/raise-alarm.sh}"
+RG_ALARM_BIN="${RG_ALARM_BIN:-${RG_WORKSPACE:-/Users/kylekillen/brainrot-radio}/bin/house-alert.sh}"
 RG_WORKSPACE="${RG_WORKSPACE:-/Users/kylekillen/brainrot-radio}"
 RG_RUN_ID="${RG_RUN_ID:-$(date '+%Y%m%d-%H%M%S')}"
 RG_OUTCOME=""

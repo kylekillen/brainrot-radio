@@ -48,14 +48,10 @@ def test_prompt_no_longer_orders_the_folder_locator():
 
 def test_prompt_asks_for_a_general_on_air_pointer():
     bullet = _bullet(_read("generate-episode.sh"))
-    assert "WRITTEN UP AND LOGGED" in bullet, (
-        "the bullet must still ask for the sign-off — the fix is to generalise "
-        "it, not to drop it (the Build Pitch beat is Kyle's standing request)")
-    assert "so he can point an agent at it" in bullet
+    assert "sent to the team for review" in bullet
+    assert "Do NOT tell the listener to go do" in bullet
     assert "in GENERAL terms only" in bullet
-    assert "LEAVE THE SENTENCE OUT" in bullet, (
-        "give the writer an explicit out; otherwise it invents a path to satisfy "
-        "the instruction, which is how the original leak survived prompt edits")
+    assert "LEAVE THE SENTENCE OUT" in bullet
 
 
 def test_prompt_still_bans_the_private_system_and_the_off_air_sections():

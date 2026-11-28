@@ -8,7 +8,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 WRAPPER = ROOT / "bin" / "sandboxed-claude.sh"
-OBS_PY = Path.home() / "observer-system" / ".venv" / "bin" / "python"
+SANDBOX_PY = ROOT / "bin" / "agent_sandbox.py"
 
 
 def _fake_claude(tmp_path, body):
@@ -19,10 +19,7 @@ def _fake_claude(tmp_path, body):
 
 
 def _sandbox_ready():
-    if not OBS_PY.exists():
-        return False
-    r = subprocess.run([str(OBS_PY), "-m", "observer.mcp.sandbox", "available"],
-                       capture_output=True, text=True, cwd="/tmp")
+    r = subprocess.run(["python3", str(SANDBOX_PY), "available"], capture_output=True, text=True)
     return r.stdout.strip() == "sandbox-exec-ok"
 
 
@@ -46,7 +43,7 @@ def test_off_switch_runs_claude_unfenced(tmp_path):
 
 def test_degraded_mode_scrubs_env_and_drops_shell(tmp_path):
     fake = _fake_claude(tmp_path, 'echo "args=$*"; echo "gh=${GH_TOKEN:-none}"\n')
-    env = {**os.environ, "CLAUDE_BIN": str(fake), "OBS_PY": "/nonexistent",
+    env = {**os.environ, "CLAUDE_BIN": str(fake), "SANDBOX_PY": "/nonexistent",
            "GH_TOKEN": "secret"}
     r = subprocess.run([str(WRAPPER), "-p", "hi"], capture_output=True, text=True, env=env)
     assert "gh=none" in r.stdout
@@ -54,7 +51,7 @@ def test_degraded_mode_scrubs_env_and_drops_shell(tmp_path):
     assert "DEGRADED" in r.stderr
 
 
-@pytest.mark.skipif(not _sandbox_ready(), reason="needs macOS sandbox-exec + deployed observer-system")
+@pytest.mark.skipif(not _sandbox_ready(), reason="needs macOS sandbox-exec")
 def test_sandbox_blocks_secrets_scrubs_env_allows_work_dir(tmp_path):
     fake = _fake_claude(tmp_path, (
         'echo "gh=${GH_TOKEN:-none} ledger=${BEAT_LEDGER_DIR:-none}"\n'
@@ -69,3 +66,9 @@ def test_sandbox_blocks_secrets_scrubs_env_allows_work_dir(tmp_path):
     assert "wrote" in r.stdout
     assert "gh-blocked" in r.stdout and "ssh-blocked" in r.stdout
     assert "READ_" not in r.stdout
+
+
+def test_wrapper_never_loads_connectors_or_user_settings():
+    text = WRAPPER.read_text()
+    assert "--strict-mcp-config" in text and "--setting-sources project" in text
+    assert "observer" not in text

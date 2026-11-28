@@ -118,9 +118,6 @@ def _sandbox(tmp_path, stub_verdict, stub_rc):
         (bdir / d).mkdir(parents=True, exist_ok=True)
     for f in ("run_guard.sh", "watch-episode.sh", "check-episode.sh", "audio_truth.py"):
         (bdir / f).write_text(open(os.path.join(ROOT, f)).read())
-    # Records that it ran: verify-pitches must run on the healthy path too.
-    (bdir / "bin" / "verify-pitches.py").write_text(
-        f"open({str(tmp_path / 'verify_ran.txt')!r}, 'a').write('ran')\n")
     (bdir / "scripts" / f"killen-time-{TODAY}.txt").write_text(
         "[BASIL] hello\n[TRANSITION]\n[BROOKE] world\n")
     # The stub is what the surfaces actually invoke. Recording the call lets a
@@ -172,8 +169,6 @@ def test_check_episode_reports_ok_when_the_audio_is_audible(tmp_path):
     assert r.returncode == 0
     assert "OK: Episode published" in log
     assert calls.exists(), "check-episode.sh must actually consult audio_truth.py"
-    assert (tmp_path / "verify_ran.txt").exists(), \
-        "verify-pitches must still run on the healthy path (it did before the gate)"
 
 
 def test_check_episode_fails_loudly_on_a_silent_episode(tmp_path):

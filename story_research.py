@@ -21,10 +21,9 @@ has no full text and no transcript:
 Podcast items labelled "(no transcript)" are dropped too: web coverage of a topic
 is not evidence of what was said on an episode.
 
-Search/fetch reuse the fleet's web tools (observer-system observer/mcp/web_tools.py:
-DDG/Octen search, httpx fetch, on-disk cache) rather than a second scraper. Run it
-with the observer-system venv python. Never aborts the pipeline: on any failure
-the brief is left untouched and the run continues (exit 0 with a loud log line).
+Search/fetch come from web_tools.py (ddgs + trafilatura). Never aborts the pipeline:
+on any failure the brief is left untouched and the run continues (exit 0 with a loud
+log line).
 
     story_research.py [--brief .tmp/topic-brief.txt] [--max-research 24] [--dry-run]
 """
@@ -39,8 +38,6 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-OBSERVER = Path.home() / "observer-system"
-sys.path.insert(0, str(OBSERVER))
 
 ITEM_RE = re.compile(r"^## (\d+)\. (.+)$", re.M)
 BANNER = "═══"
@@ -190,9 +187,9 @@ def main() -> int:
 
     brief = Path(a.brief)
     try:
-        from observer.mcp import web_tools  # noqa: PLC0415
+        import web_tools  # noqa: PLC0415
     except Exception as exc:  # noqa: BLE001
-        print(f"story_research: LOUD: cannot import fleet web_tools ({exc}); brief left as-is — "
+        print(f"story_research: LOUD: cannot import web_tools ({exc}); brief left as-is — "
               "headline-only items WILL reach the writer today", file=sys.stderr)
         return 0
     text = brief.read_text()

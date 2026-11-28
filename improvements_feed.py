@@ -1,50 +1,60 @@
 #!/usr/bin/env python3
-"""improvements_feed.py — "What we improved" for the top of the show (Kyle, 2026-11-21).
+"""improvements_feed.py — what changed in our system since the last episode.
 
-The fleet improves itself; the show reports improvements already MADE, never asks Kyle to approve
-anything. Source: ~/.observer/data/podcast-improvements.md, appended by the Fleet Optimizer as it
-ships each upgrade. Entry format (one per block, blank-line separated):
-
-    ## 2026-11-21 | one-line headline in plain, general words
-    2-4 sentences: what changed, why it is better, the measured result. No repo/job/file names.
-
-Each entry airs ONCE: aired headlines are recorded in .improvements-aired.json. Writes .tmp/improvements.md
-(or removes it when nothing new). Never raises; always exits 0.
+Source: ~/house/ops/changes.md (written by the House session after it reviews the show's
+research findings). Blocks start with "## ". New blocks go to .tmp/improvements.md; they are
+marked aired only by `--commit`, which the pipeline runs after the episode publishes.
+Never raises; always exits 0.
 """
+import hashlib
 import json
+import os
 import re
 import sys
 from pathlib import Path
 
-SRC = Path.home() / ".observer/data/podcast-improvements.md"
+SRC = Path(os.environ.get("HOUSE_CHANGES", Path.home() / "house/ops/changes.md"))
 ROOT = Path(__file__).resolve().parent
 AIRED = ROOT / ".improvements-aired.json"
 OUT = ROOT / ".tmp/improvements.md"
-MAX_ENTRIES = 4
+PENDING = ROOT / ".tmp/improvements-pending.json"
+MAX_ENTRIES = 6
 
 
-def entries(text):
-    out = []
-    for blk in re.split(r"\n(?=## )", text.strip()):
-        m = re.match(r"## (\d{4}-\d{2}-\d{2}) \| (.+)\n(.*)", blk.strip(), re.S)
-        if m:
-            out.append((m.group(1), m.group(2).strip(), " ".join(m.group(3).split())))
-    return out
+def blocks(text):
+    text = re.sub(r"<!--.*?-->", "", text, flags=re.S)
+    return [b.strip() for b in re.split(r"(?m)^(?=## )", text) if b.startswith("## ")]
 
 
-def main():
+def key(block):
+    return hashlib.sha1(block.encode()).hexdigest()[:16]
+
+
+def _aired():
+    return set(json.loads(AIRED.read_text())) if AIRED.exists() else set()
+
+
+def main(argv=()):
     try:
+        if "--commit" in argv:
+            if PENDING.exists():
+                AIRED.write_text(json.dumps(sorted(_aired() | set(json.loads(PENDING.read_text())))))
+                PENDING.unlink()
+            return 0
         OUT.parent.mkdir(exist_ok=True)
         OUT.unlink(missing_ok=True)
+        PENDING.unlink(missing_ok=True)
         if not SRC.exists():
             return 0
-        aired = set(json.loads(AIRED.read_text())) if AIRED.exists() else set()
-        new = [e for e in entries(SRC.read_text()) if e[1] not in aired][-MAX_ENTRIES:]
+        text = SRC.read_text()
+        found = blocks(text)
+        if text.strip() and not found:
+            print("improvements_feed: LOUD: changes.md has text but no '## ' entries", file=sys.stderr)
+        new = [b for b in found if key(b) not in _aired()][-MAX_ENTRIES:]
         if not new:
             return 0
-        OUT.write_text("# WHAT WE IMPROVED (already done; report as done, never as a request)\n\n" +
-                       "\n\n".join(f"- {h} ({d}): {b}" for d, h, b in new) + "\n")
-        AIRED.write_text(json.dumps(sorted(aired | {h for _, h, _ in new})))
+        OUT.write_text("# CHANGES TO OUR SYSTEM since the last episode\n\n" + "\n\n".join(new) + "\n")
+        PENDING.write_text(json.dumps([key(b) for b in new]))
         print(f"improvements_feed: {len(new)} new")
     except Exception as e:  # noqa: BLE001
         print(f"improvements_feed: skipped ({e})", file=sys.stderr)
@@ -52,4 +62,4 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))

@@ -38,42 +38,14 @@ if [ -f "$OUTPUT_FILE" ]; then
         RC=1
     fi
 
-    # Check build-pitch verdict status (non-fatal) — on both outcomes
-    python3 "$BRAINROT_DIR/bin/verify-pitches.py" >> "$LOGFILE" 2>&1
 
     exit "$RC"
 fi
 
-# Check if a claude process is running and how long
-CLAUDE_PIDS=$(pgrep -f "claude.*dangerously-skip-permissions" 2>/dev/null)
-if [ -n "$CLAUDE_PIDS" ]; then
-    # Check each process — kill stale ones (>90 min), but if any are young, wait
-    HAS_YOUNG=0
-    for pid in $CLAUDE_PIDS; do
-        ELAPSED=$(ps -o etime= -p "$pid" 2>/dev/null | awk '{
-            n=split($0, t, ":");
-            if (n == 3) print t[1]*3600 + t[2]*60 + t[3];
-            else if (n == 2) print t[1]*60 + t[2];
-            else print t[1];
-        }')
-        ELAPSED=${ELAPSED:-0}
-        if [ "$ELAPSED" -gt 5400 ]; then
-            log "Killing stale claude process $pid (${ELAPSED}s old)"
-            kill -9 "$pid" 2>/dev/null
-        else
-            HAS_YOUNG=1
-        fi
-    done
-
-    if [ "$HAS_YOUNG" -eq 1 ]; then
-        log "WAIT: Active claude process running (under 90min)"
-        exit 0
-    fi
-fi
-
-# Check render/mix/publish still running
-if pgrep -f "voice\.py\|mixer\.py\|publish\.py" > /dev/null 2>&1; then
-    log "WAIT: Render/publish still in progress"
+# A live generation holds the day's lock (watch-episode.sh alarms if it hangs).
+LOCK_PID=$(cat "$BRAINROT_DIR/.tmp/generate-${TODAY}.lock" 2>/dev/null || true)
+if [ -n "$LOCK_PID" ] && kill -0 "$LOCK_PID" 2>/dev/null; then
+    log "WAIT: generation still running (pid $LOCK_PID)"
     exit 0
 fi
 
@@ -102,6 +74,6 @@ nohup /usr/bin/env \
     HOME=/Users/kylekillen \
     PATH=/Users/kylekillen/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin \
     SHELL=/bin/bash \
-    /bin/bash -l -c 'cd /Users/kylekillen/brainrot-radio && source venv/bin/activate && bash generate-episode.sh' \
+    /bin/bash -l -c "cd '$BRAINROT_DIR' && source venv/bin/activate && bash generate-episode.sh" \
     >> "$RECOVERY_LOG" 2>&1 &
 log "Recovery PID: $!"

@@ -64,7 +64,7 @@ TTS (`--engine edge`).
 
 | File | Purpose |
 |------|---------|
-| `generate-episode.sh` | Production entrypoint (launchd): ingest → build-pitch → 2-pass write → QC → render → mix → publish |
+| `generate-episode.sh` | Production entrypoint (launchd): ingest → research desk → 2-pass write → QC → render → mix → publish |
 | `ingest.py` | RSS + YouTube + podcast + Twitch fetch, score, rank, dedup |
 | `transcribe.py` | mlx-whisper transcription engine (podcast.py + twitch.py) |
 | `substack.py` | Substack full-article pipeline → `.tmp/articles/` |
@@ -86,13 +86,13 @@ TTS (`--engine edge`).
 | `output/` | Final MP3s |
 | `.tmp/` | Cached transcripts, downloaded audio, build-pitch summary |
 
-## Automated schedule
-launchd runs `generate-episode.sh` daily. Three jobs run together —
-`com.mojo.brainrot-radio` (generator), `com.mojo.brainrot-ingest` (ingest),
-`com.mojo.brainrot-check` (health/recovery check). If you disable one for
-testing, note which and re-enable it. The generator uses a 2-pass writer for
-throughput (see `context/architecture.md`); its QC step delegates to
-`/qc-episode` so QC logic stays shared with the interactive path.
+## Automated schedule (2026-11-28)
+launchd: `com.house.podcast` runs `generate-episode.sh` at 4:00; `com.house.podcast-check` runs
+`check-episode.sh` (recovery) and `watch-episode.sh` (alarms) at 5:15, 5:45, 7:15 and 9:15.
+Alarms land in `~/house/ops/alerts.log`. Plists are in `launchd/`. The show is owned by the
+Podcast session in `~/house/writing/podcast`. Research findings go to that folder's
+`findings/`; what changed is read from `~/house/ops/changes.md`.
+`PODCAST_DRY_RUN=1` does everything except publish (use a copy of the repo).
 
 ## Known Issues
 - Anthropic blog RSS returns 404; The Diff (Substack) 400; The Economist 403

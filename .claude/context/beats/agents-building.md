@@ -31,15 +31,9 @@ Thing, AI and I, The Cognitive Revolution, No Priors, a16z, Dwarkesh, Karpathy.
 - When two sources describe the same practice, synthesize the strongest version
   and note who's doing it. Name names — listeners want to know whose setup to
   copy.
-- Connect to Kyle's own stack when it's genuine: the observer-system, the COS,
-  the dispatcher/PR-reviewer loop, this very podcast pipeline. "Here's how we
-  could apply this to our setup" is exactly the payoff.
+- Connect to how a listener running several agents could use it, in general terms only.
 
-## Build Pitch of the Day (slots inside this block)
-If `.tmp/build-pitches.md` exists AND its first line is not `NO_VERIFIED_PITCH`,
-give the top verified pitch its own dedicated exchange (~400-700 words): what the
-technique is, who's doing it (name the source), the evidence it's real, and
-exactly how it would upgrade Kyle's setup. Then have a host say plainly that it's
-logged in the build-pitches folder so Kyle can point an agent at it and greenlight
-the build. If the file is missing or says NO_VERIFIED_PITCH, skip — do NOT invent
-a pitch. See `claude-lab.md` for how that pitch gets produced.
+## Findings and changes
+The research desk's top finding (`.tmp/build-pitches.md`) gets its own exchange, and
+`.tmp/improvements.md` (what we changed, what we passed on) opens the show. Both are described in
+the writing prompt in `generate-episode.sh`. Never ask the listener to approve or do anything.
