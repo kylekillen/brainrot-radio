@@ -225,12 +225,6 @@ log "Audio-truth check passed ($(tail -n 1 "$RESULT_LOG" 2>/dev/null | cut -c1-1
 
 if [ "${PODCAST_DRY_RUN:-0}" = "1" ]; then
     log "DRY RUN: mix verified, not publishing ($OUTPUT_MP3)"
-    rg_finish ok
-    exit 0
-fi
-
-if [ "${PODCAST_DRY_RUN:-0}" = "1" ]; then
-    log "DRY RUN: mix verified, not publishing ($OUTPUT_MP3)"
 else
     log "Publishing..."
     PUB_ARGS=("$OUTPUT_MP3" --title "Killen Time — ${TODAY}" --description "$(cat .tmp/show-notes.txt)")
