@@ -52,7 +52,7 @@ VOICES = {
 # ── Show Config ────────────────────────────────────────────────────
 TARGET_DURATION_MIN = 60  # v0.4: 60 minutes for comprehensive coverage
 TARGET_WORD_COUNT = 16000  # v0.4: ~14000-18000 words for 60-min episodes
-MIN_WORD_COUNT = 6000  # Hard floor — voice.py refuses to render below this (~25 min)
+MIN_WORD_COUNT = 700  # 2026-11-28: length follows the feed; this only catches an empty script
 TOP_STORIES = 40  # expanded for comprehensive coverage across all feeds
 SHOW_NAME = "Killen Time"
 

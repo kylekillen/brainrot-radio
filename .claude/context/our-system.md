@@ -7,7 +7,7 @@ files. No custom orchestrator, scheduler, dashboard or memory service: the earli
 system was retired. Scheduled work is plain launchd. Web logins go through a signed-in Chrome
 driven over CDP. The owner is not a programmer; he only reads chat and push notifications.
 This podcast is a shell pipeline of headless `claude -p` steps (sonnet) in a macOS sandbox:
-research, two writing passes, three-skeptic QC, local Kokoro voices, RSS publish.
+feed transcripts, one no-tools call per summary, local Kokoro voices, RSS publish, then research.
 
 Priorities: (1) protect the owner's attention for screenwriting; (2) multiple agents carrying
 business projects forward without him; (3) reliability of the few things that run unattended.

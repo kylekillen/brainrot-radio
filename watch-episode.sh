@@ -18,12 +18,12 @@ HOUR="${WATCH_HOUR:-$(date +%H)}"; HOUR=$((10#$HOUR))
 TODAY="${WATCH_TODAY:-$(date +%Y-%m-%d)}"
 LOG="$BRAINROT_DIR/logs/watch-episode.log"
 HANG_MIN="${HANG_MIN:-75}"          # no progress for this long while the pid lives = hung
-DEADLINE_HOUR="${DEADLINE_HOUR:-7}" # no episode and nothing running by here = alarm
+DEADLINE_HOUR="${DEADLINE_HOUR:-8}" # no episode and nothing running by here = alarm
 mkdir -p "$BRAINROT_DIR/logs" 2>/dev/null
 log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $1" >> "$LOG"; }
 
 # Outside the production window there is nothing to watch.
-[ "$HOUR" -ge 4 ] && [ "$HOUR" -lt 13 ] || exit 0
+[ "$HOUR" -ge 5 ] && [ "$HOUR" -lt 13 ] || exit 0
 
 # Published: done — but only if it is actually audible. The old test was
 # `[ -f output/killen-time-${TODAY}.mp3 ] && exit 0`, which stood the watcher down

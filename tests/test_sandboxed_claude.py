@@ -28,9 +28,6 @@ def test_no_bare_claude_bypass_left_in_web_reading_steps():
         text = (ROOT / name).read_text()
         assert not re.search(r"\$CLAUDE\s+--dangerously-skip-permissions", text), name
         assert re.search(r'sandboxed-claude\.sh"? --dangerously-skip-permissions', text), name
-    top = (ROOT / "episode_topup.py").read_text()
-    assert "[CLAUDE_BIN, \"--dangerously" not in top
-    assert "sandboxed-claude.sh" in top
 
 
 def test_off_switch_runs_claude_unfenced(tmp_path):

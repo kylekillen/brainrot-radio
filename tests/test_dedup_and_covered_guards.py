@@ -192,12 +192,3 @@ def test_evidence_rules_file_states_the_no_headline_only_rule():
     text = open(os.path.join(ROOT, ".claude", "context", "evidence-rules.md")).read()
     assert "NO HEADLINE-ONLY STORIES" in text
     assert "last 7 days" in text
-
-
-def test_generate_episode_wires_the_guards():
-    sh = open(os.path.join(ROOT, "generate-episode.sh")).read()
-    assert "export COVERED_DEFER=1" in sh
-    # ledger is committed only after publish succeeded, never before QC
-    assert sh.index("covered_guard.py commit") > sh.index('log "Publish complete"') > sh.index("QC VERDICT")
-    assert "dedup_guard.py check" in sh and "dedup_guard.py digest" in sh
-    assert "trap 'rg_on_exit" in sh and "rg_finish ok" in sh

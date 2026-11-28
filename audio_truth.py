@@ -43,7 +43,7 @@ FFPROBE = "/opt/homebrew/bin/ffprobe"
 # every threshold has a wide margin to the nearest real value (the 2026-10-01
 # rescue measured 41.8 MB / 2539 s / -16.8 dB).
 MIN_BYTES = 1_000_000        # a real episode is ~40 MB; 1 MB is ~25 seconds
-MIN_SECONDS = 600            # 10 minutes; the floor script is ~40
+MIN_SECONDS = 240            # 4 minutes; the floor script is ~5
 SILENCE_DB = -60.0           # digital silence measures -91 dB; speech ~-17 dB
 
 # ffmpeg prints volume like "mean_volume: -16.8 dB" / "mean_volume: -91.0 dB".

@@ -214,9 +214,9 @@ def test_generate_episode_alarms_when_a_real_step_kills_it(env):
     r = subprocess.run(["bash", str(bdir / "generate-episode.sh")], env=e, capture_output=True, text=True,
                        timeout=60, cwd=str(bdir))
     assert r.returncode != 0
-    (line,) = _alarms(alarms)                       # ingest.py is absent -> set -e abort -> trap
-    assert "ended without shipping an episode" in line and "Running ingest" in line
-    assert "Running ingest" in r.stderr             # log() now reaches the recovery/launchd log too
+    (line,) = _alarms(alarms)                       # spotify_feed/ingest/write_show are absent -> set -e abort -> trap
+    assert "ended without shipping an episode" in line and "Writing failed" in line
+    assert "Writing failed" in r.stderr             # log() now reaches the recovery/launchd log too
 
 
 def test_generate_episode_standdown_when_already_published_is_quiet(env):

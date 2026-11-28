@@ -22,12 +22,11 @@ def _read(rel):
         return f.read()
 
 
-def test_writer_prompt_forbids_private_system_details_in_build_pitch():
-    sh = _read("generate-episode.sh")
-    assert "GENERAL terms" in sh, "pass-1 build-pitch prompt must keep the on-air explanation general"
-    assert "observer-system, brainrot-radio" in sh, "prompt must name the private repos it forbids quoting"
-    assert "launch-site counts" in sh
-    assert "Keep the listener's private system out of the audio" in sh
+def test_decisions_prompt_keeps_private_details_off_the_public_feed():
+    import write_show
+    p = write_show.DECIDED
+    assert "speak in general terms" in p
+    assert "nothing about family, money or private" in p
 
 
 def test_qc_coherence_skeptic_treats_private_system_as_must_fix():

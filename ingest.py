@@ -432,7 +432,8 @@ def fetch_all_feeds():
     print("Fetching podcasts...", file=sys.stderr)
     try:
         from podcast import fetch_podcast_articles
-        pod_articles = fetch_podcast_articles()
+        # Podcasts are summarized from the Spotify feed (spotify_feed.py) since 2026-11-28.
+        pod_articles = [] if os.environ.get("INGEST_NO_AUDIO") else fetch_podcast_articles()
     except Exception as e:
         print(f"  [WARN] Podcast pipeline failed: {e}", file=sys.stderr)
         pod_articles = []
@@ -529,7 +530,7 @@ def fetch_all_feeds():
     print("Fetching Twitch VODs...", file=sys.stderr)
     try:
         from twitch import fetch_twitch_articles
-        twitch_articles = fetch_twitch_articles()
+        twitch_articles = [] if os.environ.get("INGEST_NO_AUDIO") else fetch_twitch_articles()
     except Exception as e:
         print(f"  [WARN] Twitch pipeline failed: {e}", file=sys.stderr)
         twitch_articles = []
