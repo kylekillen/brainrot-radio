@@ -1,7 +1,11 @@
 #!/bin/bash
-# Alarm sink for run_guard.sh: one line in the House alerts log, which the House session reads.
+# Alarm sink for run_guard.sh. Writes the House alerts log AND a Hermes spool that the
+# kt-podcast cron job "podcast-alerts" delivers to Kyle's Discord channel.
 # Args: [--no-telegram] [--print-path] source workspace severity summary raw instructions
 while [ "${1#--}" != "$1" ]; do shift; done
 LOG="${HOUSE_ALERTS:-$HOME/house/ops/alerts.log}"
-printf '%s podcast: %s (details: ~/brainrot-radio/logs/; Podcast session owns the fix)\n' "$(date '+%F')" "$4" >> "$LOG" || exit 1
-echo "$LOG"
+SPOOL="${PODCAST_ALERT_SPOOL:-$HOME/.hermes/profiles/kt-podcast/podcast-alerts.spool}"
+LINE="$(date '+%F %H:%M') podcast ALARM: $4 (details: ~/brainrot-radio/logs/)"
+printf '%s\n' "$LINE" >> "$SPOOL" || exit 1
+printf '%s podcast: %s (details: ~/brainrot-radio/logs/)\n' "$(date '+%F')" "$4" >> "$LOG" 2>/dev/null || true
+echo "$SPOOL"

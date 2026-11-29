@@ -108,6 +108,17 @@ rg_start
 trap 'rg_on_exit || true' EXIT
 log "Episode generation starting (run=$RUN_ID)..."
 
+# Preflight: the writer and research desk need `claude -p` on the subscription login.
+# One tiny call; alarm and abort loudly if it fails (docs warn -p may default to --bare).
+PREFLIGHT_DIR=$(mktemp -d)
+if [ -z "${PODCAST_SKIP_PREFLIGHT:-}" ] && ! (cd "$PREFLIGHT_DIR" && perl -e 'alarm 120; exec @ARGV' claude -p --model sonnet --strict-mcp-config "Reply with the single word OK" 2>&1 | grep -q "OK"); then
+    alert "Claude preflight failed: claude -p did not answer (sign-in expired, rate cap, or -p no longer uses the subscription). Show not generated."
+    rm -rf "$PREFLIGHT_DIR"
+    exit 1
+fi
+rm -rf "$PREFLIGHT_DIR"
+log "Claude preflight OK"
+
 # ─── Guard: skip if today's episode already published ────────────────────────
 if [ -f "$BRAINROT_DIR/output/killen-time-${TODAY}.mp3" ]; then
     log "Episode already published for $TODAY, skipping"
@@ -243,7 +254,7 @@ cp "${HOUSE_CHANGES:-$HOME/house/ops/changes.md}" .tmp/house-changes.md 2>/dev/n
 cat > "$BRAINROT_DIR/.tmp/step1b-build-pitch.txt" <<PROMPT_EOF
 You are the research desk for the Killen Time podcast. Working directory: $BRAINROT_DIR.
 
-Read .claude/context/beats/claude-lab.md (your brief), .claude/context/our-system.md (how our agents work now) and .tmp/house-changes.md (changes already adopted, and ideas already considered and passed on).
+Read .claude/context/beats/research-desk-brief.md FIRST (what cos wants surfaced and how to write it; it overrides the others where they differ), then .claude/context/beats/claude-lab.md (background brief), .claude/context/our-system.md (how our agents work now) and .tmp/house-changes.md (changes already adopted, and ideas already considered and passed on).
 
 TODAY'S PODCASTS: .tmp/episodes/*.txt are transcripts from the feed the owner follows. Search them (Grep) for practices we could adopt and treat what you find like any other candidate.
 

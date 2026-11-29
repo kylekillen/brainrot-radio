@@ -36,7 +36,7 @@ def env(tmp_path):
     fake = tmp_path / "raise-alarm.sh"
     fake.write_text(f'#!/bin/bash\necho "$@" >> "{alarms}"\necho "{tmp_path}/spooled.json"\n')
     fake.chmod(0o755)
-    e = dict(os.environ, BRAINROT_DIR=str(bdir), RG_DIR=str(bdir / ".tmp"), RG_ALARM_BIN=str(fake),
+    e = dict(os.environ, PODCAST_SKIP_PREFLIGHT="1", BRAINROT_DIR=str(bdir), RG_DIR=str(bdir / ".tmp"), RG_ALARM_BIN=str(fake),
              RG_WORKSPACE=str(bdir), WATCH_TODAY=TODAY, WATCH_HOUR="8",
              HOME=str(tmp_path))
     return bdir, alarms, e
