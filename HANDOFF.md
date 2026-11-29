@@ -37,7 +37,7 @@ This morning's run started at 5:30:00 and published at 5:41. The research step f
 `check-episode.sh` confirms the episode is in the feed and alarms if it isn't. It treats a held lock as "still running" and never kills claude processes. Alarms go through `bin/house-alert.sh` to `~/house/ops/alerts.log`.
 
 ## Scheduling: what you must change at cutover
-These LaunchAgents are live right now (plists are in `launchd/`, installed in ~/Library/LaunchAgents):
+These LaunchAgents WERE live; both were unloaded 2026-11-29 (plists renamed .disabled-2026-11-29), so the Hermes jobs can be unpaused now (plists are in `launchd/`, installed in ~/Library/LaunchAgents):
 
 | LaunchAgent | Runs |
 |---|---|
