@@ -25,6 +25,12 @@ Findings go to the House session, which adopts what is worth adopting and record
 (adopted or passed on, why, which source) in its change log. A later episode reports those
 changes. Nothing on air asks the listener to do or approve anything.
 
+## Standing watch (owner's direction, 2026-11-28): check every run, report only what is new
+- Claude as a shared member for individuals or families (Claude Tag on individual plans, family or group plans, shared projects or memory).
+- Agents belonging to different people messaging and waking each other (channels, routines, cross-account features, open-source builds).
+- Shared multi-user agents others have built and run, and what broke (NanoClaw, Fleetlayer and successors).
+Keep findings general: never name or describe the owner's family in a finding or an episode.
+
 ## Output files
 - `build-pitches/YYYY-MM-DD.md` — the record (the pipeline copies it to the House findings
   folder). Per finding: **Technique**, **Who's doing it**, **Evidence it's real**, 
