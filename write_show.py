@@ -91,13 +91,22 @@ NEWS MATERIAL:
 {brief}"""
 
 
+def _claude_env() -> dict:
+    """Subscription only: a stray API key/token would silently bill the API
+    (claude-code #114168), so drop them from the child environment."""
+    env = {k: v for k, v in os.environ.items()
+           if k not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")}
+    env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] = "1"
+    return env
+
+
 def ask(prompt: str) -> str:
     with tempfile.TemporaryDirectory() as cwd:
         r = subprocess.run(
             [CLAUDE, "-p", "--model", MODEL, "--fallback-model", "opus", "--tools", "",
              "--strict-mcp-config", "--setting-sources", "project", "--no-session-persistence"],
             input=f"{STYLE}\n\n{prompt}", capture_output=True, text=True, cwd=cwd,
-            timeout=CALL_TIMEOUT, env={**os.environ, "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"})
+            timeout=CALL_TIMEOUT, env=_claude_env())
     if r.returncode != 0:
         raise RuntimeError(f"claude exit {r.returncode}: {(r.stderr or r.stdout)[-300:]}")
     return r.stdout
