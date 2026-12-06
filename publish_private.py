@@ -40,6 +40,11 @@ PRIVATE_FEED_DIR = os.path.expanduser("~/.observer/private-feed")
 SLUG_FILE = os.path.join(PRIVATE_FEED_DIR, ".slug")
 EPISODES_FILE = os.path.join(PRIVATE_FEED_DIR, "episodes.json")
 HERENOW = "/opt/homebrew/bin/herenow"
+HUB_PLAYER_DIR = os.path.expanduser("~/.hermes/hub/site/private/briefings")
+HUB_PLAYER_URL = "https://kyles-mac-mini.tailb7cb3e.ts.net/hub/private/briefings/"
+STUB_INDEX = ('<!doctype html><meta charset="utf-8">'
+              '<meta name="robots" content="noindex,nofollow"><title>Not found</title>'
+              '<p>Nothing here.</p>')
 FFPROBE = "/opt/homebrew/bin/ffprobe"
 
 FEED_TITLE = "Killen Time — Private Briefings"
@@ -305,8 +310,14 @@ def publish(mp3_path: str, title: str = None, description: str = None,
     # Write feed.xml + index.html with absolute URLs, then push.
     with open(os.path.join(PRIVATE_FEED_DIR, "feed.xml"), "w") as f:
         f.write(_build_feed(base_url, episodes, has_artwork))
-    with open(os.path.join(PRIVATE_FEED_DIR, "index.html"), "w") as f:
+    # Player page lives ONLY on Kyle's Tailscale hub (Kyle, 2026-12-06: money
+    # pages off the open web). here.now keeps feed.xml + mp3s for podcast apps;
+    # its root gets a blank stub so the episode list isn't readable by link.
+    os.makedirs(HUB_PLAYER_DIR, exist_ok=True)
+    with open(os.path.join(HUB_PLAYER_DIR, "index.html"), "w") as f:
         f.write(_build_index(base_url, episodes))
+    with open(os.path.join(PRIVATE_FEED_DIR, "index.html"), "w") as f:
+        f.write(STUB_INDEX)
 
     log(f"pushing {len(episodes)} episode(s) to {base_url}")
     _herenow_publish_or_update(slug)  # update in place — stable URL
@@ -315,7 +326,7 @@ def publish(mp3_path: str, title: str = None, description: str = None,
     urls = {
         "mp3": f"{base_url}/{mp3_name}",
         "feed": f"{base_url}/feed.xml",
-        "page": f"{base_url}/",
+        "page": HUB_PLAYER_URL,
     }
     log(f"done. feed={urls['feed']}")
     return urls
