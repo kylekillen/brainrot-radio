@@ -56,14 +56,6 @@ DESCRIPTION: {description}
 TRANSCRIPT:
 {transcript}"""
 
-NOTES_ONLY = """No transcript is available for this episode. In at most 80 words, say the show and
-episode, that there is no transcript so this is from the episode notes only, and what the notes
-say it covers. Add nothing else.
-
-SHOW: {show}
-EPISODE: {title}
-EPISODE NOTES: {description}"""
-
 DECIDED = """Tell the listener what has been decided about how his AI agents and this show work
 since the last episode: what changed, why, and what prompted it; then what was considered and
 passed on, and why. These are decisions already made. Never ask him to approve or do anything.
@@ -116,6 +108,7 @@ def blocks(raw: str) -> list[tuple[str, str]]:
     """Speaker blocks from a model reply. Untagged preamble is dropped; untagged lines after
     a tag join that block; neighbouring blocks by one speaker are merged."""
     out: list[tuple[str, str]] = []
+    current = None  # speaker of the latest tag, even a tag alone on its line
     for line in raw.splitlines():
         line = line.strip().replace("**", "")
         if not line or line.startswith(("#", "---", "```")):
@@ -123,8 +116,9 @@ def blocks(raw: str) -> list[tuple[str, str]]:
         m = re.match(r"\[(BASIL|BROOKE)\]\s*(.*)", line)
         if m:
             who, text = m.groups()
-        elif out and not line.startswith("["):
-            who, text = out[-1][0], line
+            current = who
+        elif current and not line.startswith("["):
+            who, text = current, line
         else:
             continue
         if out and out[-1][0] == who:
@@ -151,10 +145,16 @@ def target_words(transcript_words: int) -> int:
     return max(150, min(650, transcript_words // 30))
 
 
+def has_transcript(ep: dict) -> bool:
+    f = Path(ep["file"])
+    return f.exists() and len(f.read_text().split()) >= MIN_TRANSCRIPT_WORDS
+
+
 def episode_prompt(ep: dict) -> str:
+    """Only called for episodes with a real transcript. No transcript = the episode is skipped
+    (Kyle 2026-12-06): it is not read from its show notes, and it is left unmarked so it can be
+    summarized on a later morning if a transcript appears."""
     text = Path(ep["file"]).read_text()
-    if len(text.split()) < MIN_TRANSCRIPT_WORDS:
-        return NOTES_ONLY.format(**ep)
     return SUMMARY.format(**{**ep, "words": target_words(len(text.split())), "transcript": text})
 
 
@@ -181,8 +181,13 @@ def main() -> int:
     changes = _read(TMP / "improvements.md")
     if changes.strip():
         jobs["decided"] = DECIDED.format(changes=changes)
+    skipped = [ep for ep in episodes if not has_transcript(ep)]
     for i, ep in enumerate(episodes):
-        jobs[f"ep{i}"] = episode_prompt(ep)
+        if has_transcript(ep):
+            jobs[f"ep{i}"] = episode_prompt(ep)
+    if skipped:
+        print(f"write_show: skipped {len(skipped)} without a transcript: "
+              + "; ".join(f"{e['show']}: {e['title']}" for e in skipped), file=sys.stderr)
     brief = _read(TMP / "topic-brief.txt")
     if brief.strip():
         earlier = sorted(p for p in (ROOT / "scripts").glob("killen-time-*.txt")
@@ -207,8 +212,9 @@ def main() -> int:
         list(ex.map(run, jobs.items()))
 
     failed = [episodes[int(k[2:])] for k in errors if k.startswith("ep")]
-    if episodes and len(failed) * 2 > len(episodes):
-        print(f"write_show: {len(failed)} of {len(episodes)} summaries failed — not publishing", file=sys.stderr)
+    attempted = len(episodes) - len(skipped)
+    if attempted and len(failed) * 2 > attempted:
+        print(f"write_show: {len(failed)} of {attempted} summaries failed — not publishing", file=sys.stderr)
         return 1
     if not results:
         print("write_show: nothing was written", file=sys.stderr)

@@ -1,4 +1,7 @@
 """spotify_feed.py and write_show.py: which episodes get summarized, and a clean script."""
+import json
+import sys
+
 import spotify_feed as sf
 import write_show as ws
 
@@ -33,11 +36,32 @@ def test_blocks_drop_preamble_and_merge_same_speaker():
     assert ws.blocks(raw) == [("BASIL", "One. more Two."), ("BROOKE", "Three.")]
 
 
-def test_missing_transcript_is_labelled_not_invented(tmp_path):
-    f = tmp_path / "e.txt"
-    f.write_text("")
-    p = ws.episode_prompt({"file": str(f), "show": "S", "title": "T", "description": "D", "words": 0})
-    assert "No transcript is available" in p
+def test_blocks_accept_tag_alone_on_its_line():
+    """12-06: Elsewhere failed with 'no speaker blocks' because every tag sat on its own line."""
+    raw = "[BASIL]\nOne.\n\n[BROOKE]\nTwo.\nmore\n"
+    assert ws.blocks(raw) == [("BASIL", "One."), ("BROOKE", "Two. more")]
+
+
+def test_missing_transcript_is_skipped_not_read_from_notes(tmp_path, monkeypatch):
+    """Kyle 2026-12-06: no transcript means skip the episode, never summarize its show notes."""
+    empty, real = tmp_path / "e.txt", tmp_path / "r.txt"
+    empty.write_text("")
+    real.write_text("word " * 6000)
+    eps = [{"id": "a", "file": str(empty), "show": "Empty", "title": "T", "description": "D"},
+           {"id": "b", "file": str(real), "show": "Real", "title": "T", "description": "D"}]
+    tmp = tmp_path / ".tmp"
+    tmp.mkdir()
+    (tmp / "episodes.json").write_text(json.dumps(eps))
+    monkeypatch.setattr(ws, "TMP", tmp)
+    monkeypatch.setattr(ws, "ROOT", tmp_path)
+    prompts = []
+    monkeypatch.setattr(ws, "write_part", lambda p: prompts.append(p) or [("BASIL", "x")])
+    monkeypatch.setattr(sys, "argv", ["write_show.py", "--script", str(tmp_path / "s.txt")])
+    assert ws.main() == 0
+    assert len(prompts) == 1 and "SHOW: Real" in prompts[0]
+    out = json.loads((tmp / "episodes.json").read_text())
+    assert not out[0].get("summarized") and out[1]["summarized"]
+    assert "Empty" not in (tmp_path / "s.txt").read_text()
 
 
 def test_summary_prompt_builds_from_a_feed_entry(tmp_path):
