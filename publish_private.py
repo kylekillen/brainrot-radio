@@ -224,38 +224,27 @@ def _build_feed(base_url: str, episodes: list, has_artwork: bool) -> str:
 
 
 def _build_index(base_url: str, episodes: list) -> str:
+    """Hub player page, built with the shared hub design kit (~/.hermes/hub/kit.py, Kyle 2026-12-07)."""
+    import sys as _sys
+    _sys.path.insert(0, os.path.expanduser("~/.hermes/hub"))
+    import kit  # noqa: E402
     rows = []
     for ep in sorted(episodes, key=lambda e: e["published"], reverse=True):
         mp3_url = f"{base_url}/{ep['mp3_name']}"
         when = ep["published"][:10]
         rows.append(
-            f'<li><div class="t">{ep["title"]}</div>'
-            f'<div class="m">{when} · {ep.get("duration","")}</div>'
+            f'<div class="kh-card"><h3 style="margin:0 0 2px">{ep["title"]}</h3>'
+            f'<div class="kh-meta">{when} · {ep.get("duration","")}</div>'
             f'<audio controls preload="none" src="{mp3_url}"></audio>'
-            f'<p class="d">{ep.get("description","")}</p></li>'
+            f'<p class="kh-meta" style="margin:8px 0 0">{ep.get("description","")}</p></div>'
         )
     feed_url = f"{base_url}/feed.xml"
-    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="robots" content="noindex,nofollow">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{FEED_TITLE}</title>
-<style>
-body{{font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
-max-width:680px;margin:0 auto;padding:24px;background:#0e0e10;color:#e8e8ea}}
-h1{{font-size:20px;margin:.2em 0}} .sub{{color:#9a9aa2;font-size:14px;margin-bottom:20px}}
-.feedbox{{background:#1a1a1f;border:1px solid #2a2a31;border-radius:10px;padding:14px;margin-bottom:24px}}
-.feedbox code{{word-break:break-all;color:#9ecbff}}
-ul{{list-style:none;padding:0}} li{{background:#1a1a1f;border:1px solid #2a2a31;
-border-radius:10px;padding:16px;margin-bottom:16px}}
-.t{{font-weight:600}} .m{{color:#9a9aa2;font-size:13px;margin:2px 0 10px}}
-audio{{width:100%}} .d{{color:#c2c2c8;font-size:14px;margin:10px 0 0}}
-</style></head><body>
-<h1>{FEED_TITLE}</h1>
-<div class="sub">Private &amp; unlisted. Don't share this URL.</div>
-<div class="feedbox">📡 <b>Subscribe in your podcast app</b> — add this feed URL:<br>
-<code>{feed_url}</code></div>
-<ul>{''.join(rows)}</ul>
-</body></html>"""
+    body = (f'<h1>Private Briefings</h1><p class="kh-lede">Private &amp; unlisted. Don\'t share this URL.</p>'
+            f'<div class="kh-note">📡 <b>Subscribe in your podcast app</b>: add this feed URL<br>'
+            f'<code>{feed_url}</code></div>'
+            f'<div class="kh-eyebrow">{len(episodes)} episodes</div>{"".join(rows)}')
+    return kit.page(FEED_TITLE, body, bar_title="Private Briefings",
+                    extra_head='<meta name="robots" content="noindex,nofollow">')
 
 
 def publish(mp3_path: str, title: str = None, description: str = None,
