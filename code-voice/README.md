@@ -203,3 +203,20 @@ Rollback: `launchctl bootout gui/$UID/com.codevoice.dictate` and
   `launchctl kickstart -k gui/$UID/com.codevoice.dictate`. Previous code:
   `dictate_gateway.py.bak-2026-12-09-pre-cohere`.
 - The qwen3:4b cleanup model on :11435 is only loaded if `DICTATE_LLM_POLISH=1`.
+
+### Live dictation (text appears while Kyle speaks), 2026-12-09
+
+- `dictate_realtime.py` (ws://127.0.0.1:8769/v1/realtime, Cohere venv, supervised by the gateway)
+  speaks the slice of the OpenAI realtime protocol the Dictate keyboard uses for "a server of your
+  own" (Dictate #249). At each pause it sends that stretch to Nano and streams the text back as a
+  preview; when Kyle stops, the whole take is transcribed once more (2 min ~1.1 s) and that final
+  replaces the preview, so kept text is full quality. Final falls back to Parakeet, then to the
+  stitched preview pieces. History rows: `source=keyboard-live`; log `dictate_realtime.log`.
+- Tailscale: `tailscale serve --bg --set-path /dictate/v1/realtime http://127.0.0.1:8769/v1/realtime`.
+- Phone (Dictate): AI providers > Custom server > "Real-time streaming" ON; Dictate > Recording >
+  Real-time transcription = "Show the text while I speak". If the socket fails, Dictate falls back
+  to the normal upload on its own.
+- Test: `~/.local/share/codevoice-cohere/bin/python ~/dictation-bench/rt_client.py <audio> wss://kyles-mac-mini.tailb7cb3e.ts.net/dictate/v1/realtime 2`
+- Rollback: phone setting Real-time transcription = Off (or `DICTATE_REALTIME=0` in the plist env).
+- Phone Tailscale is set to Always-on VPN (Android Settings > Network > VPN > Tailscale gear), so it
+  reconnects after a reboot or app update; without it the phone silently can't reach the mini.

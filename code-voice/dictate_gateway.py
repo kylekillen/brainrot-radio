@@ -303,6 +303,36 @@ def supervise_cohere() -> None:
         time.sleep(10)
 
 
+REALTIME_PORT = int(os.environ.get("DICTATE_REALTIME_PORT", "8769"))
+REALTIME_SCRIPT = Path(__file__).resolve().parent / "dictate_realtime.py"
+
+
+def supervise_realtime() -> None:
+    """Keep dictate_realtime.py (live/streaming dictation over websockets, Cohere venv) running
+    as our child, like supervise_cohere. Off with DICTATE_REALTIME=0."""
+    import socket
+    import subprocess
+    if os.environ.get("DICTATE_REALTIME", "1") != "1" or not Path(COHERE_PY).exists():
+        log("realtime dictation off")
+        return
+    while True:
+        try:
+            with socket.create_connection(("127.0.0.1", REALTIME_PORT), timeout=2):
+                pass  # an earlier child already serves it
+            time.sleep(30)
+            continue
+        except OSError:
+            pass
+        log("starting realtime dictation child")
+        errlog = open(Path(__file__).resolve().parent / "dictate_realtime.err.log", "a")
+        proc = subprocess.Popen([COHERE_PY, str(REALTIME_SCRIPT)], stdout=errlog, stderr=errlog,
+                                env={**os.environ, "DICTATE_REALTIME_PORT": str(REALTIME_PORT),
+                                     "COHERE_STT_PORT": str(COHERE_PORT)})
+        proc.wait()
+        log(f"realtime child exited ({proc.returncode}); restarting in 5s")
+        time.sleep(5)
+
+
 def _chat_audio(messages: list) -> tuple[bytes, str] | None:
     """(audio bytes, format) from the first OpenAI ``input_audio`` part, else None."""
     for m in messages:
@@ -453,6 +483,7 @@ def main() -> None:
     if LLM_POLISH:
         threading.Thread(target=warm_model, daemon=True).start()
     threading.Thread(target=supervise_cohere, daemon=True).start()
+    threading.Thread(target=supervise_realtime, daemon=True).start()
     ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
 
 
