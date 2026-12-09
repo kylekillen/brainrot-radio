@@ -44,6 +44,18 @@ import qos
 HOST = "127.0.0.1"
 PORT = int(os.environ.get("DICTATE_PORT", "8767"))
 STT_URL = os.environ.get("DICTATE_STT_URL", "http://127.0.0.1:8766/v1/audio/transcriptions")
+# Primary engine since 2026-12-09: Cohere Transcribe 2 Nano in "clean" mode (cohere_stt.py, its own
+# venv, started and supervised by this gateway). A speech model, so it can never answer what it
+# hears, and it drops fillers and punctuates by itself. Parakeet (STT_URL) is the fallback when
+# Cohere is down, slow or errors. Rollback: DICTATE_ENGINE=parakeet.
+ENGINE = os.environ.get("DICTATE_ENGINE", "cohere")
+COHERE_PORT = int(os.environ.get("COHERE_STT_PORT", "8768"))
+COHERE_URL = f"http://127.0.0.1:{COHERE_PORT}/v1/audio/transcriptions"
+COHERE_PY = os.environ.get("COHERE_STT_PYTHON",
+                           str(Path.home() / ".local/share/codevoice-cohere/bin/python"))
+COHERE_SCRIPT = Path(__file__).resolve().parent / "cohere_stt.py"
+# Cohere does a 2-minute take in ~1-1.6 s; past this it is stuck, and Parakeet gets the audio.
+COHERE_TIMEOUT_MIN, COHERE_TIMEOUT_PER_MB = 8.0, 8.0
 # Dictation cleanup has its OWN small model on its OWN ollama (com.codevoice.ollama,
 # :11435) so it never queues behind fleet workers using the big model on :11434.
 OLLAMA = os.environ.get("DICTATE_OLLAMA", "http://127.0.0.1:11435")
@@ -227,10 +239,68 @@ def _form_field(body: bytes, ctype: str, name: str) -> str | None:
     return m.group(1).decode(errors="replace") if m else None
 
 
-def _stt(body: bytes, ctype: str) -> str:
-    req = urllib.request.Request(STT_URL, data=body, headers={"Content-Type": ctype})
-    with urllib.request.urlopen(req, timeout=600) as r:
+def _post_audio(url: str, body: bytes, ctype: str, timeout: float) -> str:
+    req = urllib.request.Request(url, data=body, headers={"Content-Type": ctype})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.loads(r.read()).get("text", "")
+
+
+def _stt_engine(body: bytes, ctype: str) -> tuple[str, str]:
+    """(text, engine). Cohere first; Parakeet if Cohere is off, down, slow or fails."""
+    if ENGINE == "cohere":
+        try:
+            t = COHERE_TIMEOUT_MIN + COHERE_TIMEOUT_PER_MB * len(body) / 1e6
+            return _post_audio(COHERE_URL, body, ctype, t), "cohere"
+        except Exception as e:  # noqa: BLE001
+            log(f"cohere stt failed ({e}); falling back to parakeet")
+    return _post_audio(STT_URL, body, ctype, 600), "parakeet"
+
+
+def _stt(body: bytes, ctype: str) -> str:
+    return _stt_engine(body, ctype)[0]
+
+
+KEEP_AUDIO = int(os.environ.get("DICTATE_KEEP_AUDIO", "40"))
+
+
+def _keep_audio(body: bytes) -> None:
+    """Keep the last KEEP_AUDIO uploads (multipart as received) in DATA/audio, so a bad
+    transcript can be replayed against any engine instead of guessed at."""
+    if KEEP_AUDIO <= 0:
+        return
+    try:
+        d = DATA / "audio"
+        d.mkdir(parents=True, exist_ok=True)
+        (d / f"{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S')}-{int(time.time()*1000)%1000:03d}.multipart"
+         ).write_bytes(body)
+        for old in sorted(d.glob("*.multipart"))[:-KEEP_AUDIO]:
+            old.unlink()
+    except OSError as e:
+        log(f"keep audio failed: {e}")
+
+
+def supervise_cohere() -> None:
+    """Keep cohere_stt.py running as our child (a new LaunchAgent can't be bootstrapped from the
+    agent session, and this way a gateway restart restarts both)."""
+    import subprocess
+    if ENGINE != "cohere" or not Path(COHERE_PY).exists():
+        log(f"cohere engine off (ENGINE={ENGINE}, python present={Path(COHERE_PY).exists()})")
+        return
+    while True:
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{COHERE_PORT}/health", timeout=3):
+                pass  # someone (an earlier child) already serves it
+            time.sleep(30)
+            continue
+        except Exception:  # noqa: BLE001
+            pass
+        log("starting cohere stt child")
+        errlog = open(Path(__file__).resolve().parent / "cohere_stt.err.log", "a")
+        proc = subprocess.Popen([COHERE_PY, str(COHERE_SCRIPT)], stdout=errlog, stderr=errlog,
+                                env={**os.environ, "COHERE_STT_PORT": str(COHERE_PORT)})
+        proc.wait()
+        log(f"cohere stt child exited ({proc.returncode}); restarting in 10s")
+        time.sleep(10)
 
 
 def _chat_audio(messages: list) -> tuple[bytes, str] | None:
@@ -286,8 +356,13 @@ class Handler(BaseHTTPRequestHandler):
         if p in ("/", "/index.html"):
             self._send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
         elif p == "/health":
-            self._json(200, {"ok": True, "clean_model": CLEAN_MODEL,
-                             "clean_model_loaded": _model_loaded()})
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{COHERE_PORT}/health", timeout=2) as r:
+                    cohere = json.loads(r.read())
+            except Exception as e:  # noqa: BLE001
+                cohere = {"ok": False, "error": str(e)}
+            self._json(200, {"ok": True, "engine": ENGINE, "cohere": cohere,
+                             "llm_polish": LLM_POLISH})
         elif p == "/history":
             self._json(200, history())
         elif p in ("/v1/models", "/models"):
@@ -321,7 +396,7 @@ class Handler(BaseHTTPRequestHandler):
         source = qs.get("source", [None])[0] or _form_field(body, ctype, "source") or "keyboard"
         t0 = time.perf_counter()
         try:
-            raw = _stt(body, ctype)
+            raw, engine = _stt_engine(body, ctype)
         except Exception as e:  # noqa: BLE001
             DATA.mkdir(parents=True, exist_ok=True)
             keep = DATA / f"failed-{int(time.time())}.bin"
@@ -329,16 +404,18 @@ class Handler(BaseHTTPRequestHandler):
             log(f"STT failed: {e}; upload kept at {keep}")
             return self._json(502, {"error": f"transcription failed: {e}", "audio_saved": str(keep)})
         t_stt = time.perf_counter() - t0
+        _keep_audio(body)
         if raw_only:
             text, status = raw, "raw-requested"
         else:
             text, status = clean_text(raw, allow_cold=(source == "page"))
         secs = time.perf_counter() - t0
         record({"ts": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                "source": source, "status": status, "raw": raw, "text": text,
-                "stt_s": round(t_stt, 2), "total_s": round(secs, 2)})
-        log(f"{source}: {len(raw.split())} words stt={t_stt:.1f}s total={secs:.1f}s {status}")
-        self._json(200, {"text": text, "raw": raw, "cleanup": status})
+                "source": source, "status": status, "engine": engine, "raw": raw, "text": text,
+                "audio_bytes": length, "stt_s": round(t_stt, 2), "total_s": round(secs, 2)})
+        log(f"{source}: {len(raw.split())} words {length} bytes engine={engine} "
+            f"stt={t_stt:.1f}s total={secs:.1f}s {status}")
+        self._json(200, {"text": text, "raw": raw, "cleanup": status, "engine": engine})
 
     def _chat_completions(self):
         length = int(self.headers.get("Content-Length", 0))
@@ -373,7 +450,9 @@ def main() -> None:
     qos.set_interactive()
     DATA.mkdir(parents=True, exist_ok=True)
     log(f"dictate gateway starting on {HOST}:{PORT} (stt={STT_URL}, clean={CLEAN_MODEL})")
-    threading.Thread(target=warm_model, daemon=True).start()
+    if LLM_POLISH:
+        threading.Thread(target=warm_model, daemon=True).start()
+    threading.Thread(target=supervise_cohere, daemon=True).start()
     ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
 
 

@@ -94,3 +94,30 @@ def test_default_is_rule_based_and_never_calls_model(monkeypatch):
     monkeypatch.setattr(dg, "_chat", lambda *a, **k: (_ for _ in ()).throw(AssertionError("model called")))
     text, status = dg.clean_text("um hello there", allow_cold=False)
     assert status == "clean" and text == dg.rule_clean("um hello there")
+
+
+def test_cohere_is_primary(monkeypatch):
+    monkeypatch.setattr(dg, "ENGINE", "cohere")
+    calls = []
+    monkeypatch.setattr(dg, "_post_audio", lambda url, *a, **k: calls.append(url) or "Hello there.")
+    assert dg._stt_engine(b"x" * 2000, "multipart/form-data") == ("Hello there.", "cohere")
+    assert calls == [dg.COHERE_URL]
+
+
+def test_cohere_failure_falls_back_to_parakeet(monkeypatch):
+    monkeypatch.setattr(dg, "ENGINE", "cohere")
+    monkeypatch.setattr(dg, "log", lambda m: None)
+
+    def post(url, *a, **k):
+        if url == dg.COHERE_URL:
+            raise TimeoutError("stuck")
+        return "From parakeet."
+    monkeypatch.setattr(dg, "_post_audio", post)
+    assert dg._stt_engine(b"x" * 2000, "multipart/form-data") == ("From parakeet.", "parakeet")
+
+
+def test_parakeet_only_rollback(monkeypatch):
+    monkeypatch.setattr(dg, "ENGINE", "parakeet")
+    calls = []
+    monkeypatch.setattr(dg, "_post_audio", lambda url, *a, **k: calls.append(url) or "ok")
+    assert dg._stt_engine(b"x", "m")[1] == "parakeet" and calls == [dg.STT_URL]

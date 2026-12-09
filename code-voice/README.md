@@ -184,3 +184,22 @@ reached from the tailnet only via `tailscale serve --bg --set-path /dictate http
 
 Rollback: `launchctl bootout gui/$UID/com.codevoice.dictate` and
 `tailscale serve --set-path /dictate off`.
+
+### Engine: Cohere Transcribe 2 Nano, Parakeet fallback (2026-12-09)
+
+- `cohere_stt.py` (127.0.0.1:8768) runs Cohere Transcribe 2 Nano (450M, Apache 2.0, MLX via
+  mlx-audio's `cohere_asr_v2`) in **clean** mode: fillers out, punctuation and capitals in, done by
+  the speech model itself. A speech model cannot "answer" what it hears, so there is no LLM anywhere
+  on the dictation path. Venv: `~/.local/share/codevoice-cohere` (mlx-audio pinned to git
+  602f00a). The gateway starts and supervises it as a child (restarts it within ~40 s if it dies),
+  so restarting `com.codevoice.dictate` restarts both.
+- The gateway tries Cohere first (timeout 8 s + 8 s/MB), then Parakeet :8766. `/dictate/health`
+  shows `engine` and Cohere's state; every history row records `engine` and `audio_bytes`.
+- The last 40 uploads are kept in `~/.observer/dictation/audio/*.multipart` so a bad transcript can be
+  replayed (`curl -H "Content-Type: multipart/form-data; boundary=..."`, or re-post the file part).
+- Measured on the mini (bench in `~/dictation-bench`): 2-minute take 1.0 s idle / 1.6 s with
+  Inkling generating on the GPU, ~1.1 GB RSS; Parakeet CPU int8 1.9 s / 3.2 s, 2.3-3.3 GB.
+- Rollback to Parakeet only: add `DICTATE_ENGINE=parakeet` to the plist env and
+  `launchctl kickstart -k gui/$UID/com.codevoice.dictate`. Previous code:
+  `dictate_gateway.py.bak-2026-12-09-pre-cohere`.
+- The qwen3:4b cleanup model on :11435 is only loaded if `DICTATE_LLM_POLISH=1`.
