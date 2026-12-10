@@ -83,22 +83,79 @@ NEWS MATERIAL:
 {brief}"""
 
 
-def _claude_env() -> dict:
-    """Subscription only: a stray API key/token would silently bill the API
-    (claude-code #114168), so drop them from the child environment."""
+# The plan's monthly API credit (Kyle yes 2026-12-10, card t_318894b9). The key lives in its
+# own file, is read only here and is passed only to this script's `claude -p` children. The
+# Console org is prepaid with auto-reload OFF, so when the credit runs out calls fail (never
+# bill) and ask() falls back to the subscription. SHOW_API_CREDIT=0 turns it off.
+SHOW_KEY_FILE = Path(os.environ.get("SHOW_API_KEY_FILE",
+                                    os.path.expanduser("~/.config/brainrot-radio/anthropic_api_key")))
+CREDIT_LOG = ROOT / "logs" / "api-credit.jsonl"
+
+
+def _show_key() -> str | None:
+    if os.environ.get("SHOW_API_CREDIT", "1") == "0":
+        return None
+    try:
+        return SHOW_KEY_FILE.read_text().strip() or None
+    except OSError:
+        return None
+
+
+def _claude_env(api_key: str | None = None) -> dict:
+    """Subscription by default: a stray API key/token would silently bill the API
+    (claude-code #114168), so drop them from the child environment. With api_key, the
+    child bills the show's own key (the plan's monthly API credit) instead."""
     env = {k: v for k, v in os.environ.items()
-           if k not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")}
+           if k not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN")}
     env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] = "1"
+    if api_key:
+        env["ANTHROPIC_API_KEY"] = api_key
     return env
 
 
-def ask(prompt: str) -> str:
+def _run(prompt: str, api_key: str | None) -> subprocess.CompletedProcess:
+    cmd = [CLAUDE, "-p", "--model", MODEL, "--fallback-model", "opus", "--tools", "",
+           "--strict-mcp-config", "--setting-sources", "project", "--no-session-persistence"]
+    if api_key:
+        cmd += ["--output-format", "json"]
     with tempfile.TemporaryDirectory() as cwd:
-        r = subprocess.run(
-            [CLAUDE, "-p", "--model", MODEL, "--fallback-model", "opus", "--tools", "",
-             "--strict-mcp-config", "--setting-sources", "project", "--no-session-persistence"],
-            input=f"{STYLE}\n\n{prompt}", capture_output=True, text=True, cwd=cwd,
-            timeout=CALL_TIMEOUT, env=_claude_env())
+        return subprocess.run(cmd, input=f"{STYLE}\n\n{prompt}", capture_output=True, text=True,
+                              cwd=cwd, timeout=CALL_TIMEOUT, env=_claude_env(api_key))
+
+
+def _log_credit(entry: dict) -> None:
+    try:
+        CREDIT_LOG.parent.mkdir(exist_ok=True)
+        with CREDIT_LOG.open("a") as f:
+            f.write(json.dumps({"date": date.today().isoformat(), **entry}) + "\n")
+    except OSError:
+        pass
+
+
+def _ask_credit(prompt: str, key: str) -> str | None:
+    """One call on the API credit; None means fall back to the subscription."""
+    try:
+        r = _run(prompt, key)
+        d = json.loads(r.stdout) if r.stdout.strip() else {}
+    except (subprocess.TimeoutExpired, ValueError) as e:
+        _log_credit({"ok": False, "error": type(e).__name__})
+        return None
+    if r.returncode != 0 or d.get("is_error") or not d.get("result"):
+        err = str(d.get("result") or r.stderr or r.stdout)[-200:]
+        _log_credit({"ok": False, "error": err})
+        return None
+    _log_credit({"ok": True, "cost_usd": d.get("total_cost_usd"),
+                 "usage": d.get("usage"), "models": list((d.get("modelUsage") or {}).keys())})
+    return d["result"]
+
+
+def ask(prompt: str) -> str:
+    key = _show_key()
+    if key:
+        got = _ask_credit(prompt, key)
+        if got is not None:
+            return got
+    r = _run(prompt, None)
     if r.returncode != 0:
         raise RuntimeError(f"claude exit {r.returncode}: {(r.stderr or r.stdout)[-300:]}")
     return r.stdout
