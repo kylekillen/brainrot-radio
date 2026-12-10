@@ -8,6 +8,8 @@
 		<string>http://127.0.0.1:8090</string>
 		<key>DICTATE_REWORD_LLM</key>
 		<string>/Users/kylekillen/inkling-opt/mlx/models/4bit</string>
+		<key>DICTATE_STT_URL</key>
+		<string>http://169.254.242.87:8766/v1/audio/transcriptions</string>
 		<key>PATH</key>
 		<string>/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
 	</dict>
