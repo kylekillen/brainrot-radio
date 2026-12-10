@@ -40,7 +40,7 @@ def _browser():
     sys.path.insert(0, str(BROWSER_DIR))
     from browser import CDP  # noqa: E402  (house browser tool)
 
-    c = CDP(ensure=False)
+    c = CDP(ensure=True)  # cold-start the agent browser if it is down (12-10: down at 5:30, show lost its podcast summaries)
     c.open_tab()
     return c
 

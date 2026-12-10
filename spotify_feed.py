@@ -170,7 +170,7 @@ def main() -> int:
     shutil.rmtree(OUT_DIR, ignore_errors=True)
     OUT_DIR.mkdir(parents=True)
     INDEX.unlink(missing_ok=True)
-    c = CDP(ensure=False)
+    c = CDP(ensure=True)  # cold-start the agent browser if it is down (12-10: down at 5:30, show lost its podcast summaries)
     try:
         c.open_tab()
         c.bring_to_front()
