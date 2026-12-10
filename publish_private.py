@@ -42,6 +42,7 @@ EPISODES_FILE = os.path.join(PRIVATE_FEED_DIR, "episodes.json")
 HERENOW = "/opt/homebrew/bin/herenow"
 HUB_PLAYER_DIR = os.path.expanduser("~/.hermes/hub/site/private/briefings")
 HUB_PLAYER_URL = "https://kyles-mac-mini.tailb7cb3e.ts.net/hub/private/briefings/"
+HUB_AUDIO_URL = "https://kyles-mac-mini.tailb7cb3e.ts.net/hub/private/listen/audio"
 STUB_INDEX = ('<!doctype html><meta charset="utf-8">'
               '<meta name="robots" content="noindex,nofollow"><title>Not found</title>'
               '<p>Nothing here.</p>')
@@ -286,6 +287,22 @@ def publish(mp3_path: str, title: str = None, description: str = None,
         "published": datetime.now(timezone.utc).isoformat(),
     })
     _save_episodes(episodes)
+
+    # Kyle 2026-12-10: "These are actually private briefings, so if you have a
+    # private way to access them, we don't need the public feed." Audio is now
+    # served only from the mini over Tailscale (hub /private/listen/audio/ ->
+    # this store dir); the here.now copy was taken down. Set
+    # PRIVATE_FEED_HERENOW=1 to restore the old public-link push.
+    if os.environ.get("PRIVATE_FEED_HERENOW") != "1":
+        base_url = HUB_AUDIO_URL
+        with open(os.path.join(PRIVATE_FEED_DIR, "feed.xml"), "w") as f:
+            f.write(_build_feed(base_url, episodes, has_artwork))
+        os.makedirs(HUB_PLAYER_DIR, exist_ok=True)
+        with open(os.path.join(HUB_PLAYER_DIR, "index.html"), "w") as f:
+            f.write(_build_index(base_url, episodes))
+        _verify_live(f"{base_url}/{mp3_name}")
+        log(f"done (tailnet only). page={HUB_PLAYER_URL}")
+        return {"mp3": f"{base_url}/{mp3_name}", "feed": f"{base_url}/feed.xml", "page": HUB_PLAYER_URL}
 
     # Mint the slug on first ever publish (need it to build absolute URLs).
     slug = _get_slug()
