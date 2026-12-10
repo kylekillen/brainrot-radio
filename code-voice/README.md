@@ -204,6 +204,20 @@ Rollback: `launchctl bootout gui/$UID/com.codevoice.dictate` and
   `dictate_gateway.py.bak-2026-12-09-pre-cohere`.
 - The qwen3:4b cleanup model on :11435 is only loaded if `DICTATE_LLM_POLISH=1`.
 
+### Cohere server on nanoattention (Zig + Metal), 2026-12-09
+
+- Since task t_ce8845d1 the server on :8768 is `nano_stt.py` (same API, same Cohere Nano model,
+  clean mode) running nanoattention v0.3.81 (github.com/justrach/nanoattention) built from source:
+  a persistent `cohere_serve` worker on the libcohere C API, with `cohere-cli` as per-request
+  fallback. Binaries, Q8 checkpoint (converted locally from the HF snapshot) and PROVENANCE.txt:
+  `~/.local/share/codevoice-nano`. Test kit and raw numbers: `~/nanoattention-test`.
+- Measured over HTTP on 39 real takes x 50 rounds vs `cohere_stt.py`: word output 99.9% identical
+  (4 words in 4,645; nano keeps one spoken "it's a, it's a" repeat), short takes 0.06 s vs 0.10 s,
+  2-minute takes 0.6 s vs 1.1 s, ~0.3 GB vs ~3.7-4.3 GB footprint, 0 errors in ~2,000 runs.
+- If `nano_stt.py` dies 3 times in 10 min the gateway switches to `cohere_stt.py` until restart.
+- Rollback to MLX: `launchctl setenv DICTATE_COHERE_BACKEND mlx && launchctl kickstart -k
+  gui/$UID/com.codevoice.dictate` (or put it in the plist env).
+
 ### Live dictation (text appears while Kyle speaks), 2026-12-09
 
 - `dictate_realtime.py` (ws://127.0.0.1:8769/v1/realtime, Cohere venv, supervised by the gateway)

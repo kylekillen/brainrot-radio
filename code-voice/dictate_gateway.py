@@ -53,7 +53,14 @@ COHERE_PORT = int(os.environ.get("COHERE_STT_PORT", "8768"))
 COHERE_URL = f"http://127.0.0.1:{COHERE_PORT}/v1/audio/transcriptions"
 COHERE_PY = os.environ.get("COHERE_STT_PYTHON",
                            str(Path.home() / ".local/share/codevoice-cohere/bin/python"))
-COHERE_SCRIPT = Path(__file__).resolve().parent / "cohere_stt.py"
+# Which server answers on COHERE_PORT (since 2026-12-09, task t_ce8845d1): "nano" = nano_stt.py
+# (nanoattention Zig+Metal, same model, ~1.7x faster, ~0.3 GB instead of ~4 GB); "mlx" =
+# cohere_stt.py. Rollback: DICTATE_COHERE_BACKEND=mlx. If the nano server keeps dying, the
+# supervisor switches to mlx by itself (see supervise_cohere).
+COHERE_BACKEND = os.environ.get("DICTATE_COHERE_BACKEND", "nano")
+NANO_SCRIPT = Path(__file__).resolve().parent / "nano_stt.py"
+MLX_SCRIPT = Path(__file__).resolve().parent / "cohere_stt.py"
+COHERE_SCRIPT = NANO_SCRIPT if COHERE_BACKEND == "nano" else MLX_SCRIPT
 # Cohere does a 2-minute take in ~1-1.6 s; past this it is stuck, and Parakeet gets the audio.
 COHERE_TIMEOUT_MIN, COHERE_TIMEOUT_PER_MB = 8.0, 8.0
 # Dictation cleanup has its OWN small model on its OWN ollama (com.codevoice.ollama,
@@ -286,6 +293,7 @@ def supervise_cohere() -> None:
     if ENGINE != "cohere" or not Path(COHERE_PY).exists():
         log(f"cohere engine off (ENGINE={ENGINE}, python present={Path(COHERE_PY).exists()})")
         return
+    script, deaths = COHERE_SCRIPT, []
     while True:
         try:
             with urllib.request.urlopen(f"http://127.0.0.1:{COHERE_PORT}/health", timeout=3):
@@ -294,12 +302,16 @@ def supervise_cohere() -> None:
             continue
         except Exception:  # noqa: BLE001
             pass
-        log("starting cohere stt child")
+        log(f"starting cohere stt child ({script.name})")
         errlog = open(Path(__file__).resolve().parent / "cohere_stt.err.log", "a")
-        proc = subprocess.Popen([COHERE_PY, str(COHERE_SCRIPT)], stdout=errlog, stderr=errlog,
+        proc = subprocess.Popen([COHERE_PY, str(script)], stdout=errlog, stderr=errlog,
                                 env={**os.environ, "COHERE_STT_PORT": str(COHERE_PORT)})
         proc.wait()
-        log(f"cohere stt child exited ({proc.returncode}); restarting in 10s")
+        log(f"cohere stt child {script.name} exited ({proc.returncode}); restarting in 10s")
+        deaths = [t for t in deaths if time.time() - t < 600] + [time.time()]
+        if script == NANO_SCRIPT and len(deaths) >= 3:
+            script = MLX_SCRIPT
+            log("nano stt died 3 times in 10 min; switching to cohere_stt.py (MLX) until restart")
         time.sleep(10)
 
 
