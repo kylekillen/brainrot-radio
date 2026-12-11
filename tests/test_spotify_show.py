@@ -69,3 +69,21 @@ def test_summary_prompt_builds_from_a_feed_entry(tmp_path):
     f.write_text("word " * 6000)
     p = ws.episode_prompt({"file": str(f), "show": "S", "title": "T", "description": "D", "words": 6000})
     assert "about 200 words" in p and "SHOW: S" in p
+
+def test_cross_posted_episode_is_covered_once():
+    """Kyle 12-11: Yahoo Sports NBA carries The Kevin O'Connor Show; the 12-11 show summarized it twice."""
+    yahoo = {"id": "a", "show": "Yahoo Sports NBA",
+             "title": "Expansion\u2019s coming, trade buzz & NBA Cup preview with Tom Haberstroh + Draft Class with Tate Frazier | The Kevin O'Connor Show"}
+    koc = {"id": "b", "show": "The Kevin O'Connor Show",
+           "title": "Expansion\u2019s coming, trade buzz & NBA Cup preview with Tom Haberstroh + Draft Class with Tate Frazier"}
+    other = {"id": "c", "show": "The Zach Lowe Show", "title": "Biggest NBA Stories So Far. Plus, Best Teams For AD"}
+    keep, dropped = sf.dedupe([yahoo, koc, other], [])
+    assert [e["id"] for e in keep] == ["a", "c"] and [e["id"] for e in dropped] == ["b"]
+    keep, dropped = sf.dedupe([koc, other], [{"title": yahoo["title"], "show": yahoo["show"]}])
+    assert [e["id"] for e in keep] == ["c"]
+
+
+def test_different_episodes_of_one_show_are_kept():
+    a = {"id": "a", "show": "Astral Codex Ten Podcast", "title": "Links For November 2026"}
+    b = {"id": "b", "show": "Astral Codex Ten Podcast", "title": "Links For October 2026"}
+    assert sf.dedupe([a, b], [])[0] == [a, b]

@@ -26,6 +26,8 @@ TMP = ROOT / ".tmp"
 OUT_DIR = TMP / "episodes"
 INDEX = TMP / "episodes.json"
 STATE = ROOT / "data" / "spotify-summarized.json"
+AIRED = ROOT / "data" / "spotify-aired-titles.json"
+DUPS = TMP / "episodes-duplicates.json"
 OWN_SHOW = "Killen Time"
 MAX_EPISODES = 30
 SCROLLS = 16
@@ -66,6 +68,33 @@ def wanted(ep: dict, done: set[str]) -> bool:
             and OWN_SHOW not in ep["show"])
 
 
+def same_episode(a: dict, b: dict) -> bool:
+    """One episode cross-posted to two feeds (Kyle 12-11: Yahoo Sports NBA carries The Kevin O'Connor Show).
+
+    Titles match once punctuation is dropped and either show's name is stripped from the other's title
+    ("Expansion's coming ... | The Kevin O'Connor Show" vs "Expansion's coming ...")."""
+    def core(ep: dict, other: dict) -> str:
+        t = _norm(ep["title"])
+        for s in (_norm(ep.get("show", "")), _norm(other.get("show", ""))):
+            if s and len(t) > len(s) + 15 and t.endswith(s):
+                t = t[: -len(s)]
+        return t
+
+    short, long_ = sorted((core(a, b), core(b, a)), key=len)
+    return len(short) >= 20 and (short == long_ or long_.startswith(short))
+
+
+def dedupe(eps: list[dict], aired: list[dict]) -> tuple[list[dict], list[dict]]:
+    """Drop episodes already in this list or already aired (by title); return (keep, dropped)."""
+    keep, dropped = [], []
+    for e in eps:
+        if any(same_episode(e, k) for k in keep) or any(same_episode(e, a) for a in aired):
+            dropped.append(e)
+        else:
+            keep.append(e)
+    return keep, dropped
+
+
 def transcript_text(raw: str) -> str:
     out = []
     for s in json.loads(raw).get("section", []):
@@ -80,11 +109,20 @@ def _done() -> set[str]:
     return set(json.loads(STATE.read_text())) if STATE.exists() else set()
 
 
+def _aired() -> list[dict]:
+    """Recently summarized episodes as {title, show}, so a cross-post on another feed is not covered twice."""
+    return json.loads(AIRED.read_text()) if AIRED.exists() else []
+
+
 def commit() -> int:
     if INDEX.exists():
-        ids = _done() | {e["id"] for e in json.loads(INDEX.read_text()) if e.get("summarized")}
+        eps = json.loads(INDEX.read_text())
+        dup_ids = json.loads(DUPS.read_text()) if DUPS.exists() else []
+        ids = _done() | {e["id"] for e in eps if e.get("summarized")} | set(dup_ids)
         STATE.parent.mkdir(exist_ok=True)
         STATE.write_text(json.dumps(sorted(ids)))
+        aired = _aired() + [{"title": e["title"], "show": e["show"]} for e in eps if e.get("summarized")]
+        AIRED.write_text(json.dumps(aired[-400:], indent=0))
     return 0
 
 
@@ -178,7 +216,11 @@ def main() -> int:
         c.send("Page.addScriptToEvaluateOnNewDocument", {"source": HOOK_JS})
         done = _done()
         rows = read_feed(c)
-        picked = [e for e in rows if wanted(e, done)][:MAX_EPISODES]
+        picked, dups = dedupe([e for e in rows if wanted(e, done)], _aired())
+        picked = picked[:MAX_EPISODES]
+        DUPS.write_text(json.dumps([e["id"] for e in dups]))
+        for e in dups:
+            print(f"spotify_feed: skipping duplicate {e['show']} | {e['title'][:70]}")
         print(f"spotify_feed: {len(rows)} in feed, {len(picked)} new and unfinished")
         for n, ep in enumerate(picked, 1):
             text = ""
