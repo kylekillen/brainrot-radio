@@ -28,6 +28,8 @@ INDEX = TMP / "episodes.json"
 STATE = ROOT / "data" / "spotify-summarized.json"
 AIRED = ROOT / "data" / "spotify-aired-titles.json"
 DUPS = TMP / "episodes-duplicates.json"
+SHOWS = ROOT / "data" / "spotify-shows.json"   # {show name: RSS feed url or ""}, learned from the Spotify feed
+RSS_HOURS = 30
 OWN_SHOW = "Killen Time"
 MAX_EPISODES = 30
 SCROLLS = 16
@@ -188,9 +190,74 @@ def find_audio(ep: dict) -> str:
     return ""
 
 
+def _feed_url(show: str) -> str:
+    q = urllib.parse.urlencode({"media": "podcast", "limit": 5, "term": show.strip('"')})
+    with urllib.request.urlopen(f"https://itunes.apple.com/search?{q}", timeout=20) as r:
+        for hit in json.load(r).get("results", []):
+            if _norm(hit.get("collectionName", "")) == _norm(show.strip('"')) and hit.get("feedUrl"):
+                return hit["feedUrl"]
+    return ""
+
+
+def learn_shows(rows: list[dict]) -> dict:
+    """Every show seen in Kyle's Spotify feed, with its public RSS url (looked up once)."""
+    shows = json.loads(SHOWS.read_text()) if SHOWS.exists() else {}
+    for e in rows:
+        name = e["show"]
+        if OWN_SHOW in name or shows.get(name):
+            continue
+        try:
+            shows[name] = _feed_url(name)
+        except Exception:  # noqa: BLE001 — retried next run
+            shows[name] = ""
+    SHOWS.parent.mkdir(exist_ok=True)
+    SHOWS.write_text(json.dumps(shows, indent=1, sort_keys=True))
+    return shows
+
+
+def _rss_recent(show: str, url: str, since: float) -> list[dict]:
+    from email.utils import parsedate_to_datetime  # noqa: PLC0415
+    req = urllib.request.Request(url, headers={"User-Agent": "BrainrotRadio/0.2"})
+    with urllib.request.urlopen(req, timeout=25) as r:
+        root = ET.fromstring(r.read())
+    out = []
+    for item in root.iter("item"):
+        enc = item.find("enclosure")
+        try:
+            t = parsedate_to_datetime(item.findtext("pubDate", "")).timestamp()
+        except Exception:  # noqa: BLE001
+            continue
+        if enc is None or t < since or not enc.get("url"):
+            continue
+        guid = item.findtext("guid") or enc.get("url")
+        out.append({"id": "rss-" + re.sub(r"\W+", "", guid)[-40:], "title": item.findtext("title", "").strip(),
+                    "show": show, "description": "", "age": "rss", "length": "", "audio": enc.get("url"),
+                    "link": item.findtext("link") or "", "published": t})
+    return out
+
+
+def rss_episodes(shows: dict, hours: float = RSS_HOURS) -> list[dict]:
+    """Episodes the shows themselves published in the last `hours`, newest first.
+
+    Kyle 12-15: coverage felt a day behind. Spotify's feed page lags the shows' own releases by hours
+    (The Daily posted 3:45am MT Mon; Spotify still showed Sunday's at the 5:30 run), so the RSS feeds fill the gap."""
+    from concurrent.futures import ThreadPoolExecutor  # noqa: PLC0415
+    since = time.time() - hours * 3600
+
+    def one(kv):
+        try:
+            return _rss_recent(kv[0], kv[1], since)
+        except Exception as e:  # noqa: BLE001
+            print(f"spotify_feed: rss failed for {kv[0]}: {e}", file=sys.stderr)
+            return []
+    with ThreadPoolExecutor(8) as pool:
+        eps = [e for lst in pool.map(one, [kv for kv in shows.items() if kv[1]]) for e in lst]
+    return sorted(eps, key=lambda e: -e["published"])
+
+
 def whisper_transcript(ep: dict) -> str:
     """Last resort for shows Spotify does not transcribe: local Whisper over the full audio."""
-    url = find_audio(ep)
+    url = ep.get("audio") or find_audio(ep)
     if not url:
         return ""
     from podcast import download_episode  # noqa: PLC0415 — heavy imports only when needed
@@ -216,7 +283,14 @@ def main() -> int:
         c.send("Page.addScriptToEvaluateOnNewDocument", {"source": HOOK_JS})
         done = _done()
         rows = read_feed(c)
-        picked, dups = dedupe([e for e in rows if wanted(e, done)], _aired())
+        try:
+            extra = [e for e in rss_episodes(learn_shows(rows)) if e["id"] not in done
+                     and not any(same_episode(e, r) for r in rows)]
+        except Exception as e:  # noqa: BLE001 — the Spotify list alone still makes a show
+            print(f"spotify_feed: rss sweep failed: {e}", file=sys.stderr)
+            extra = []
+        print(f"spotify_feed: {len(extra)} newer on the shows' own feeds than on Spotify")
+        picked, dups = dedupe([e for e in rows if wanted(e, done)] + extra, _aired())
         picked = picked[:MAX_EPISODES]
         DUPS.write_text(json.dumps([e["id"] for e in dups]))
         for e in dups:

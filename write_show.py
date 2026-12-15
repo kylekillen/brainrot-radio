@@ -308,7 +308,7 @@ def main() -> int:
     Path(a.script).write_text(render(parts))
     if feed_ok:
         index.write_text(json.dumps(episodes, indent=1))
-    notes = ["In this episode:"] + [f"- {e['show']}: {e['title']} https://open.spotify.com/episode/{e['id']}"
+    notes = ["In this episode:"] + [f"- {e['show']}: {e['title']} {e.get('link') if e.get('audio') else 'https://open.spotify.com/episode/' + e['id']}"
                                     for e in episodes if e.get("summarized")]
     (TMP / "show-notes.txt").write_text("\n".join(notes) + "\n")
     words = len(re.sub(r"\[\w+\]", "", render(parts)).split())
