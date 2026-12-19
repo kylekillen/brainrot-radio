@@ -30,6 +30,14 @@ AIRED = ROOT / "data" / "spotify-aired-titles.json"
 DUPS = TMP / "episodes-duplicates.json"
 SHOWS = ROOT / "data" / "spotify-shows.json"   # {show name: RSS feed url or ""}, learned from the Spotify feed
 RSS_HOURS = 30
+FOLLOWED = ROOT / "data" / "spotify-followed.json"  # last good read of Kyle's followed shows
+# Never summarized even if followed: our own shows, and the kids' shows (kept off the public feed).
+SKIP_SHOWS = {"Killen Time Update", "NOW — the audio edition", "Dannibal's Morty Time", "Dingo And The Baby"}
+
+LIBRARY_JS = """JSON.stringify(Array.from(document.querySelectorAll('[role=row],[role=listitem],[data-testid=rootlist-item]'))
+.map(r=>r.innerText.trim().split('\\n')).filter(t=>t.length>=2&&t.slice(1).some(x=>/^\\s*Podcast\\s*•/.test(x))).map(t=>t[0]))"""
+LIB_SCROLL_JS = """(()=>{for(const x of document.querySelectorAll('*'))if(x.scrollHeight>x.clientHeight+40
+&&/auto|scroll/.test(getComputedStyle(x).overflowY)&&x.querySelector('[role=row],[role=listitem]'))x.scrollTop+=500})()"""
 OWN_SHOW = "Killen Time"
 MAX_EPISODES = 30
 SCROLLS = 16
@@ -65,9 +73,39 @@ def recent(age: str) -> bool:
     return bool(re.search(r"(second|minute|hour)s? ago|^just now|^(1|2) days? ago|^(today|yesterday)", age, re.I))
 
 
-def wanted(ep: dict, done: set[str]) -> bool:
+def read_followed(c) -> set[str]:
+    """The shows Kyle follows right now, read from Your Library (Kyle 12-17: he prunes and adds; target only those).
+
+    Spotify's new-episodes page keeps showing shows he has unfollowed, so it is not the list.
+    Falls back to the last good read if the library will not load."""
+    names: set[str] = set()
+    try:
+        c.goto("https://open.spotify.com/collection", settle=9)
+        for _ in range(45):
+            names |= set(json.loads(c.eval_js(LIBRARY_JS) or "[]"))
+            c.eval_js(LIB_SCROLL_JS)
+            time.sleep(0.6)
+    except Exception as e:  # noqa: BLE001
+        print(f"spotify_feed: library read failed: {e}", file=sys.stderr)
+    if len(names) >= 10:
+        FOLLOWED.parent.mkdir(exist_ok=True)
+        FOLLOWED.write_text(json.dumps(sorted(names), indent=0))
+        return names
+    old = set(json.loads(FOLLOWED.read_text())) if FOLLOWED.exists() else set()
+    print(f"spotify_feed: WARNING library read gave {len(names)} shows; using last good list ({len(old)})", file=sys.stderr)
+    return old
+
+
+def follows(show: str, followed: set[str]) -> bool:
+    """Empty `followed` means no list could be read at all: do not filter rather than drop everything."""
+    if show in SKIP_SHOWS or OWN_SHOW in show:
+        return False
+    return not followed or _norm(show) in {_norm(f) for f in followed}
+
+
+def wanted(ep: dict, done: set[str], followed: set[str] = frozenset()) -> bool:
     return (recent(ep["age"]) and ep["length"] != "Finished" and ep["id"] not in done
-            and OWN_SHOW not in ep["show"])
+            and follows(ep["show"], followed))
 
 
 def same_episode(a: dict, b: dict) -> bool:
@@ -199,12 +237,12 @@ def _feed_url(show: str) -> str:
     return ""
 
 
-def learn_shows(rows: list[dict]) -> dict:
-    """Every show seen in Kyle's Spotify feed, with its public RSS url (looked up once)."""
-    shows = json.loads(SHOWS.read_text()) if SHOWS.exists() else {}
-    for e in rows:
-        name = e["show"]
-        if OWN_SHOW in name or shows.get(name):
+def learn_shows(followed: set[str]) -> dict:
+    """RSS url for every show Kyle follows now (looked up once); unfollowed shows are dropped."""
+    old = json.loads(SHOWS.read_text()) if SHOWS.exists() else {}
+    shows = {k: v for k, v in old.items() if k in followed and follows(k, followed)}
+    for name in followed:
+        if not follows(name, followed) or shows.get(name):
             continue
         try:
             shows[name] = _feed_url(name)
@@ -282,15 +320,20 @@ def main() -> int:
         c.send("Page.enable")
         c.send("Page.addScriptToEvaluateOnNewDocument", {"source": HOOK_JS})
         done = _done()
+        followed = read_followed(c)
+        print(f"spotify_feed: following {len(followed)} shows")
         rows = read_feed(c)
         try:
-            extra = [e for e in rss_episodes(learn_shows(rows)) if e["id"] not in done
+            extra = [e for e in (rss_episodes(learn_shows(followed)) if followed else []) if e["id"] not in done
                      and not any(same_episode(e, r) for r in rows)]
         except Exception as e:  # noqa: BLE001 — the Spotify list alone still makes a show
             print(f"spotify_feed: rss sweep failed: {e}", file=sys.stderr)
             extra = []
         print(f"spotify_feed: {len(extra)} newer on the shows' own feeds than on Spotify")
-        picked, dups = dedupe([e for e in rows if wanted(e, done)] + extra, _aired())
+        skipped = sorted({e["show"] for e in rows if recent(e["age"]) and not follows(e["show"], followed)})
+        if skipped:
+            print(f"spotify_feed: not followed, skipped: {', '.join(skipped)}")
+        picked, dups = dedupe([e for e in rows if wanted(e, done, followed)] + extra, _aired())
         picked = picked[:MAX_EPISODES]
         DUPS.write_text(json.dumps([e["id"] for e in dups]))
         for e in dups:

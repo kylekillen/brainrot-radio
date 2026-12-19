@@ -55,7 +55,7 @@ def test_missing_transcript_is_skipped_not_read_from_notes(tmp_path, monkeypatch
     monkeypatch.setattr(ws, "TMP", tmp)
     monkeypatch.setattr(ws, "ROOT", tmp_path)
     prompts = []
-    monkeypatch.setattr(ws, "write_part", lambda p: prompts.append(p) or [("BASIL", "x")])
+    monkeypatch.setattr(ws, "write_part", lambda p, *_: prompts.append(p) or [("BASIL", "x")])
     monkeypatch.setattr(sys, "argv", ["write_show.py", "--script", str(tmp_path / "s.txt")])
     assert ws.main() == 0
     assert len(prompts) == 1 and "SHOW: Real" in prompts[0]
@@ -87,3 +87,12 @@ def test_different_episodes_of_one_show_are_kept():
     a = {"id": "a", "show": "Astral Codex Ten Podcast", "title": "Links For November 2026"}
     b = {"id": "b", "show": "Astral Codex Ten Podcast", "title": "Links For October 2026"}
     assert sf.dedupe([a, b], [])[0] == [a, b]
+
+
+def test_only_followed_shows_are_covered():
+    """Kyle 12-17: he prunes and adds subscriptions; unfollowed shows still appear on Spotify's new-episodes page."""
+    followed = {"The Daily", "Odd Lots", "Killen Time Update"}
+    assert sf.follows("The Daily", followed)
+    assert not sf.follows("Modern Wisdom", followed)
+    assert not sf.follows("Killen Time Update", followed)
+    assert sf.follows("Modern Wisdom", set())  # no list read at all: don't drop everything
