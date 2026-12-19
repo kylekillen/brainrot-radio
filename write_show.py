@@ -185,14 +185,27 @@ def blocks(raw: str) -> list[tuple[str, str]]:
     return out
 
 
-def write_part(prompt: str) -> list[tuple[str, str]]:
+MIN_PART_WORDS = 60
+MIN_PART_FRACTION = 0.4
+
+
+def min_part_words(target: int | None) -> int:
+    """A reply shorter than this is treated as cut off (claude -p has returned only the tail
+    of an answer before), not accepted as a thin part."""
+    return max(MIN_PART_WORDS, int(MIN_PART_FRACTION * target)) if target else MIN_PART_WORDS
+
+
+def write_part(prompt: str, target: int | None = None) -> list[tuple[str, str]]:
     last = None
+    floor = min_part_words(target)
     for _ in range(2):
         try:
             got = blocks(ask(prompt))
-            if got:
+            n = sum(len(t.split()) for _, t in got)
+            if got and n >= floor:
                 return got
-            last = "no speaker blocks in reply"
+            last = f"reply too short ({n} words, need {floor}): likely cut off" if got \
+                else "no speaker blocks in reply"
         except (RuntimeError, subprocess.TimeoutExpired) as e:
             last = e
     raise RuntimeError(str(last))
@@ -235,6 +248,7 @@ def main() -> int:
     episodes = json.loads(index.read_text()) if feed_ok else []
 
     jobs: dict[str, str] = {}
+    targets: dict[str, int] = {}
     changes = _read(TMP / "improvements.md")
     if changes.strip():
         jobs["decided"] = DECIDED.format(changes=changes)
@@ -242,6 +256,7 @@ def main() -> int:
     for i, ep in enumerate(episodes):
         if has_transcript(ep):
             jobs[f"ep{i}"] = episode_prompt(ep)
+            targets[f"ep{i}"] = target_words(len(Path(ep["file"]).read_text().split()))
     if skipped:
         print(f"write_show: skipped {len(skipped)} without a transcript: "
               + "; ".join(f"{e['show']}: {e['title']}" for e in skipped), file=sys.stderr)
@@ -260,7 +275,7 @@ def main() -> int:
     def run(item):
         name, prompt = item
         try:
-            results[name] = write_part(prompt)
+            results[name] = write_part(prompt, targets.get(name))
         except RuntimeError as e:
             errors[name] = str(e)
             print(f"write_show: FAILED {name}: {e}", file=sys.stderr)
