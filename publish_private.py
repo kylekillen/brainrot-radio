@@ -47,6 +47,8 @@ STUB_INDEX = ('<!doctype html><meta charset="utf-8">'
               '<meta name="robots" content="noindex,nofollow"><title>Not found</title>'
               '<p>Nothing here.</p>')
 FFPROBE = "/opt/homebrew/bin/ffprobe"
+FFMPEG = "/opt/homebrew/bin/ffmpeg"
+VIDEO_EXTS = {".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime"}
 
 FEED_TITLE = "Killen Time — Private Briefings"
 FEED_DESC = (
@@ -113,17 +115,37 @@ def _fmt_duration(secs: float) -> str:
     return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
 
 
-def _unique_mp3_name(title: str) -> str:
-    """Stable, collision-free filename for an episode mp3."""
-    date_str = datetime.now().strftime("%Y-%m-%d")
-    slugpart = re.sub(r"[^a-z0-9]+", "-", (title or "report").lower()).strip("-")[:48] or "report"
-    base = f"{date_str}-{slugpart}.mp3"
+def _unique_mp3_name(title: str, ext: str = ".mp3", date_str: str | None = None) -> str:
+    """Stable, collision-free filename for an episode file (mp3, or mp4 for video)."""
+    date_str = date_str or datetime.now().strftime("%Y-%m-%d")
+    slugpart = re.sub(r"[^a-z0-9]+", "-", (title or "report").lower()).strip("-")[:48].strip("-") or "report"
+    base = f"{date_str}-{slugpart}{ext}"
     # de-dupe within the dir
     n, name = 1, base
     while os.path.exists(os.path.join(PRIVATE_FEED_DIR, name)):
-        name = base.replace(".mp3", f"-{n:02d}.mp3")
+        name = base.replace(ext, f"-{n:02d}{ext}")
         n += 1
     return name
+
+
+def _store_video(src: str, dest: str, duration: float) -> str:
+    """Copy a video into the store with the moov atom up front (phones start
+    playing before the whole file arrives) and grab a poster frame next to it.
+    Returns the poster filename. Fail loud. (Kyle 2026-12-20: explainer videos
+    go to the private feed page.)"""
+    r = subprocess.run([FFMPEG, "-v", "error", "-y", "-i", src, "-c", "copy",
+                        "-movflags", "+faststart", dest],
+                       capture_output=True, text=True, timeout=600)
+    if r.returncode != 0 or not os.path.exists(dest):
+        raise RuntimeError(f"ffmpeg faststart copy failed: {r.stderr[-800:]}")
+    poster = os.path.splitext(dest)[0] + ".jpg"
+    at = f"{min(max(duration * 0.1, 0.5), 8.0):.2f}" if duration else "1"
+    r = subprocess.run([FFMPEG, "-v", "error", "-y", "-ss", at, "-i", dest,
+                        "-frames:v", "1", "-vf", "scale='min(720,iw)':-2", "-q:v", "4", poster],
+                       capture_output=True, text=True, timeout=120)
+    if r.returncode != 0 or not os.path.exists(poster):
+        raise RuntimeError(f"ffmpeg poster frame failed: {r.stderr[-800:]}")
+    return os.path.basename(poster)
 
 
 def _herenow_publish_or_update(slug: str | None) -> str:
@@ -214,7 +236,7 @@ def _build_feed(base_url: str, episodes: list, has_artwork: bool) -> str:
         fe.title(ep["title"])
         fe.description(ep.get("description") or ep["title"])
         fe.published(ep["published"])
-        fe.enclosure(mp3_url, str(ep["size"]), "audio/mpeg")
+        fe.enclosure(mp3_url, str(ep["size"]), ep.get("media_type") or "audio/mpeg")
         if ep.get("duration"):
             fe.podcast.itunes_duration(ep["duration"])
         fe.podcast.itunes_explicit("no")
@@ -233,10 +255,16 @@ def _build_index(base_url: str, episodes: list) -> str:
     for ep in sorted(episodes, key=lambda e: e["published"], reverse=True):
         mp3_url = f"{base_url}/{ep['mp3_name']}"
         when = ep["published"][:10]
+        if (ep.get("media_type") or "").startswith("video/"):
+            poster = f' poster="{base_url}/{ep["poster"]}"' if ep.get("poster") else ""
+            player = (f'<video controls playsinline preload="none"{poster} src="{mp3_url}" '
+                      f'style="width:100%;max-height:70vh;background:#000;border-radius:8px"></video>')
+        else:
+            player = f'<audio controls preload="none" src="{mp3_url}"></audio>'
         rows.append(
             f'<div class="kh-card"><h3 style="margin:0 0 2px">{ep["title"]}</h3>'
             f'<div class="kh-meta">{when} · {ep.get("duration","")}</div>'
-            f'<audio controls preload="none" src="{mp3_url}"></audio>'
+            + player +
             f'<p class="kh-meta" style="margin:8px 0 0">{ep.get("description","")}</p></div>'
         )
     feed_url = f"{base_url}/feed.xml"
@@ -249,8 +277,12 @@ def _build_index(base_url: str, episodes: list) -> str:
 
 
 def publish(mp3_path: str, title: str = None, description: str = None,
-            artwork_path: str = None):
+            artwork_path: str = None, published: str | None = None):
     """Add an episode to Kyle's private here.now-hosted podcast feed.
+
+    Accepts an mp3 OR a video (mp4/m4v/mov): a video becomes a video episode
+    (enclosure video/mp4, poster frame, inline player on the hub listen page).
+    `published` (ISO-8601, optional) backdates a backfilled episode.
 
     Drop-in compatible with publish.publish(). Returns:
       {"mp3": <episode mp3 url>, "feed": <rss url>, "page": <landing url>}
@@ -272,20 +304,39 @@ def publish(mp3_path: str, title: str = None, description: str = None,
         shutil.copy2(artwork_path, art_dest)
     has_artwork = os.path.exists(art_dest)
 
-    # Copy the mp3 into the persistent store.
-    mp3_name = _unique_mp3_name(title)
-    shutil.copy2(mp3_path, os.path.join(PRIVATE_FEED_DIR, mp3_name))
+    if published:
+        pub_dt = datetime.fromisoformat(published)
+        if pub_dt.tzinfo is None:
+            pub_dt = pub_dt.astimezone()  # naive = mini local time
+        pub_iso = pub_dt.astimezone(timezone.utc).isoformat()
+    else:
+        pub_dt, pub_iso = None, datetime.now(timezone.utc).isoformat()
+
+    # Copy the media into the persistent store. The key stays "mp3_name" for
+    # every consumer; for a video episode it holds the .mp4 name.
+    media_type = VIDEO_EXTS.get(os.path.splitext(mp3_path)[1].lower())
+    date_str = pub_dt.astimezone().strftime("%Y-%m-%d") if pub_dt else None
     meta = _mp3_meta(mp3_path)
+    entry = {"title": title, "description": description}
+    if media_type:
+        mp3_name = _unique_mp3_name(title, ".mp4", date_str)
+        dest = os.path.join(PRIVATE_FEED_DIR, mp3_name)
+        entry["poster"] = _store_video(mp3_path, dest, meta["duration_secs"])
+        entry["media_type"] = "video/mp4"
+        size = os.path.getsize(dest)
+    else:
+        mp3_name = _unique_mp3_name(title, ".mp3", date_str)
+        shutil.copy2(mp3_path, os.path.join(PRIVATE_FEED_DIR, mp3_name))
+        size = meta["size"]
+    entry.update({
+        "mp3_name": mp3_name,
+        "size": size,
+        "duration": _fmt_duration(meta["duration_secs"]),
+        "published": pub_iso,
+    })
 
     episodes = _load_episodes()
-    episodes.append({
-        "title": title,
-        "description": description,
-        "mp3_name": mp3_name,
-        "size": meta["size"],
-        "duration": _fmt_duration(meta["duration_secs"]),
-        "published": datetime.now(timezone.utc).isoformat(),
-    })
+    episodes.append(entry)
     _save_episodes(episodes)
 
     # Kyle 2026-12-10: "These are actually private briefings, so if you have a
@@ -340,10 +391,11 @@ def publish(mp3_path: str, title: str = None, description: str = None,
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description="Publish to Kyle's PRIVATE podcast feed")
-    ap.add_argument("mp3", help="Path to MP3 file")
+    ap.add_argument("mp3", help="Path to an MP3, or an MP4 explainer video")
     ap.add_argument("--title")
     ap.add_argument("--description")
     ap.add_argument("--artwork")
+    ap.add_argument("--published", help="ISO date/time to backdate a backfilled episode")
     a = ap.parse_args()
-    out = publish(a.mp3, a.title, a.description, a.artwork)
+    out = publish(a.mp3, a.title, a.description, a.artwork, a.published)
     print(json.dumps(out, indent=2))
