@@ -124,11 +124,19 @@ def same_episode(a: dict, b: dict) -> bool:
     return len(short) >= 20 and (short == long_ or long_.startswith(short))
 
 
+def article_is_episode(article: str, episode: str) -> bool:
+    """A podcast that reads an article aloud: same title, optionally followed by "by <author>"."""
+    a, e = _norm(article), _norm(episode)
+    return len(a) >= 10 and e.startswith(a) and (e == a or e[len(a):].startswith("by"))
+
+
 def dedupe(eps: list[dict], aired: list[dict]) -> tuple[list[dict], list[dict]]:
     """Drop episodes already in this list or already aired (by title); return (keep, dropped)."""
     keep, dropped = [], []
     for e in eps:
-        if any(same_episode(e, k) for k in keep) or any(same_episode(e, a) for a in aired):
+        if any(same_episode(e, k) for k in keep) or any(
+                article_is_episode(a["title"], e["title"]) if a.get("kind") == "article" else same_episode(e, a)
+                for a in aired):
             dropped.append(e)
         else:
             keep.append(e)

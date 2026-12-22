@@ -475,7 +475,8 @@ def fetch_all_feeds():
     print("Fetching Substack full articles...", file=sys.stderr)
     try:
         from substack import fetch_all_substack_articles
-        sub_articles = fetch_all_substack_articles()
+        # INGEST_NO_SUBSTACK: substack_feed.py already covered his subscriptions (Kyle 2026-12-22)
+        sub_articles = [] if os.environ.get("INGEST_NO_SUBSTACK") == "1" else fetch_all_substack_articles()
     except Exception as e:
         print(f"  [WARN] Substack pipeline failed: {e}", file=sys.stderr)
         sub_articles = []

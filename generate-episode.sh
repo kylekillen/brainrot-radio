@@ -163,10 +163,21 @@ else
     alert "Spotify feed unreadable for $TODAY; the episode has no podcast summaries (likely signed out)"
 fi
 
+# ─── 1b: Free articles from Kyle's Substack subscriptions, past day only ─────
+log "Reading Substack..."
+rm -f .tmp/articles.json
+NO_SUBSTACK=0
+if python3 substack_feed.py >> "$RESULT_LOG" 2>&1; then
+    NO_SUBSTACK=1  # covered here, so the news ingest must not add Substack posts again
+    log "Substack: $(grep -a 'free and new' "$RESULT_LOG" | tail -1)"
+else
+    alert "Substack unreadable for $TODAY; the episode has no article summaries (likely signed out)"
+fi
+
 # ─── 2: Other news ───────────────────────────────────────────────────────────
 log "Running ingest..."
 rm -f .tmp/topic-brief.txt
-INGEST_NO_AUDIO=1 python3 ingest.py --report -n 30 -o .tmp/topic-brief.txt >> "$RESULT_LOG" 2>&1 \
+INGEST_NO_AUDIO=1 INGEST_NO_SUBSTACK=$NO_SUBSTACK python3 ingest.py --report -n 30 -o .tmp/topic-brief.txt >> "$RESULT_LOG" 2>&1 \
     || alert "news ingest failed for $TODAY"
 if [ -f .tmp/topic-brief.txt ]; then
     if python3 x_pulse.py -o .tmp/x-pulse.md >> "$RESULT_LOG" 2>&1 && [ -s .tmp/x-pulse.md ]; then
@@ -243,6 +254,7 @@ else
     python3 publish.py "${PUB_ARGS[@]}" >> "$RESULT_LOG" 2>&1 || { log "Publish failed"; exit 1; }
     log "Publish complete"
     python3 improvements_feed.py --commit >> "$RESULT_LOG" 2>&1 || true
+    python3 substack_feed.py --commit >> "$RESULT_LOG" 2>&1 || alert "could not record which articles were summarized on $TODAY"
     python3 spotify_feed.py --commit >> "$RESULT_LOG" 2>&1 || alert "could not record which episodes were summarized on $TODAY"
 fi
 rg_finish ok

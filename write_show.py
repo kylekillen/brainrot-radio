@@ -56,6 +56,22 @@ DESCRIPTION: {description}
 TRANSCRIPT:
 {transcript}"""
 
+ARTICLE = """Summarize this Substack article so the listener does not need to read it, unless he
+chooses to. Open by naming the publication, the article and its author. Give the thesis, the
+strongest arguments and evidence, any real weakness or disagreement the author acknowledges, and
+anything surprising. Attribute opinions to the author, and anyone quoted to themselves. Skip
+how-to detail about building with AI agents. If it is worth reading in full, end with one sentence
+saying why; otherwise just stop.
+Length: about {words} words, less if the article is thin.
+
+PUBLICATION: {show}
+AUTHOR: {author}
+ARTICLE: {title}
+SUBTITLE: {description}
+
+TEXT:
+{text}"""
+
 DECIDED = """Tell the listener what has been decided about how his AI agents and this show work
 since the last episode: what changed, why, and what prompted it; then what was considered and
 passed on, and why. These are decisions already made. Never ask him to approve or do anything.
@@ -70,10 +86,10 @@ ELSEWHERE = """Brief the listener on the few other things from today that matter
 material below: AI news, entertainment and film/TV from a working screenwriter's point of view,
 economics and ideas, and any major sports or culture story. At most {words} words in total,
 fewer on a thin day. One short exchange per story, most important first. No how-to material about
-building with AI agents. Do not repeat a story covered by the podcasts listed or by yesterday's
+building with AI agents. Do not repeat a story covered by the podcasts and articles listed or by yesterday's
 script.
 
-ALREADY COVERED TODAY BY THESE PODCAST SUMMARIES:
+ALREADY COVERED TODAY BY THESE PODCAST AND ARTICLE SUMMARIES:
 {covered}
 
 YESTERDAY'S SCRIPT (do not re-air):
@@ -228,6 +244,29 @@ def episode_prompt(ep: dict) -> str:
     return SUMMARY.format(**{**ep, "words": target_words(len(text.split())), "transcript": text})
 
 
+def article_words(n: int) -> int:
+    return max(120, min(400, n // 12))
+
+
+def article_prompt(art: dict) -> str:
+    text = Path(art["file"]).read_text()
+    return ARTICLE.format(**{**art, "words": article_words(len(text.split())), "text": text[:250_000]})
+
+
+def lineup_text(feed_ok: bool, shows: list[str], subs_ok: bool, pubs: list[str]) -> str:
+    if not feed_ok:
+        line = "I could not read your Spotify feed this morning, so there are no episode summaries."
+    elif shows:
+        line = f"{len(shows)} from your feed: " + ", ".join(dict.fromkeys(shows)) + "."
+    else:
+        line = "Nothing new and unheard in your feed since the last episode."
+    if not subs_ok:
+        line += " I could not read your Substack this morning."
+    elif pubs:
+        line += f" And {len(pubs)} from Substack: " + ", ".join(dict.fromkeys(pubs)) + "."
+    return line
+
+
 def render(parts: list[list[tuple[str, str]]]) -> str:
     return "\n[TRANSITION]\n".join(
         "\n".join(f"[{who}] {text}" for who, text in p) for p in parts) + "\n"
@@ -260,13 +299,19 @@ def main() -> int:
     if skipped:
         print(f"write_show: skipped {len(skipped)} without a transcript: "
               + "; ".join(f"{e['show']}: {e['title']}" for e in skipped), file=sys.stderr)
+    art_index = TMP / "articles.json"
+    subs_ok = art_index.exists()
+    articles = json.loads(art_index.read_text()) if subs_ok else []
+    for i, art in enumerate(articles):
+        jobs[f"art{i}"] = article_prompt(art)
+        targets[f"art{i}"] = article_words(art["words"])
     brief = _read(TMP / "topic-brief.txt")
     if brief.strip():
         earlier = sorted(p for p in (ROOT / "scripts").glob("killen-time-*.txt")
                          if p.name != Path(a.script).name)
         jobs["elsewhere"] = ELSEWHERE.format(
             words=900, brief=brief[:250_000],
-            covered="\n".join(f"- {e['show']}: {e['title']}" for e in episodes) or "(none)",
+            covered="\n".join(f"- {e['show']}: {e['title']}" for e in episodes + articles) or "(none)",
             yesterday=_read(earlier[-1])[:60_000] if earlier else "(none)")
 
     results: dict[str, list] = {}
@@ -284,6 +329,7 @@ def main() -> int:
         list(ex.map(run, jobs.items()))
 
     failed = [episodes[int(k[2:])] for k in errors if k.startswith("ep")]
+    failed_articles = [articles[int(k[3:])] for k in errors if k.startswith("art")]
     attempted = len(episodes) - len(skipped)
     if attempted and len(failed) * 2 > attempted:
         print(f"write_show: {len(failed)} of {attempted} summaries failed — not publishing", file=sys.stderr)
@@ -293,12 +339,8 @@ def main() -> int:
         return 1
 
     shows = [e["show"].strip('"') for i, e in enumerate(episodes) if f"ep{i}" in results]
-    if not feed_ok:
-        lineup = "I could not read your Spotify feed this morning, so there are no episode summaries."
-    elif shows:
-        lineup = f"{len(shows)} from your feed: " + ", ".join(dict.fromkeys(shows)) + "."
-    else:
-        lineup = "Nothing new and unheard in your feed since the last episode."
+    pubs = [a["show"] for i, a in enumerate(articles) if f"art{i}" in results]
+    lineup = lineup_text(feed_ok, shows, subs_ok, pubs)
     intro = [("BASIL", f"This is the Killen Time Update for {today:%A}, {today:%B} {today.day}."),
              ("BROOKE", lineup)]
     if "decided" not in results:
@@ -311,23 +353,30 @@ def main() -> int:
         if f"ep{i}" in results:
             parts.append(results[f"ep{i}"])
             ep["summarized"] = True
+    for i, art in enumerate(articles):
+        if f"art{i}" in results:
+            parts.append(results[f"art{i}"])
+            art["summarized"] = True
     if "elsewhere" in results:
         parts.append(results["elsewhere"])
     outro = "That's the update."
-    if failed:
+    if failed or failed_articles:
         outro = ("I could not summarize these, so check them yourself: "
-                 + "; ".join(f"{e['show']}, {e['title']}" for e in failed) + ". " + outro)
+                 + "; ".join(f"{e['show']}, {e['title']}" for e in failed + failed_articles) + ". " + outro)
     parts.append([("BASIL", outro)])
 
     Path(a.script).parent.mkdir(exist_ok=True)
     Path(a.script).write_text(render(parts))
     if feed_ok:
         index.write_text(json.dumps(episodes, indent=1))
+    if subs_ok:
+        art_index.write_text(json.dumps(articles, indent=1))
     notes = ["In this episode:"] + [f"- {e['show']}: {e['title']} {e.get('link') if e.get('audio') else 'https://open.spotify.com/episode/' + e['id']}"
                                     for e in episodes if e.get("summarized")]
+    notes += [f"- {a['show']}: {a['title']} {a['link']}" for a in articles if a.get("summarized")]
     (TMP / "show-notes.txt").write_text("\n".join(notes) + "\n")
     words = len(re.sub(r"\[\w+\]", "", render(parts)).split())
-    print(f"write_show: {words} words, {len(shows)} episode summaries, {len(errors)} failed parts")
+    print(f"write_show: {words} words, {len(shows)} episode summaries, {len(pubs)} articles, {len(errors)} failed parts")
     if errors:
         (TMP / "write-errors.txt").write_text("\n".join(f"{k}: {v}" for k, v in errors.items()))
     else:
