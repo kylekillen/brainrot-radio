@@ -29,10 +29,26 @@ log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $1" >> "$LOG"; }
 # `[ -f output/killen-time-${TODAY}.mp3 ] && exit 0`, which stood the watcher down
 # on any file at that path, including one mixer.py left silent or truncated. That
 # is the same hole check-episode.sh had. An MP3 that exists but holds no audio is
-# a failed episode, so fall THROUGH and let the no-episode alarm below fire.
-if [ -f "$BRAINROT_DIR/output/killen-time-${TODAY}.mp3" ] \
-   && (cd "$BRAINROT_DIR" && python3 audio_truth.py "output/killen-time-${TODAY}.mp3" >/dev/null 2>&1); then
-    exit 0
+# a failed episode, so fall THROUGH and let the bad-audio alarm below fire.
+#
+# Audible is not published either: the MP3 lands at Mix, before Publish. A run killed
+# or failed in between left a good file and no alarm (2026-12-23). So stand down only
+# if a run today declared ok, or no run today is unfinished (e.g. a hand-made episode).
+MP3="output/killen-time-${TODAY}.mp3"
+bad_audio=""
+shopt -s nullglob
+ran_ok=0; unfinished=0
+for f in "$RG_DIR"/run-state-*.env; do
+    [ "$(rg_get "$f" date)" = "$TODAY" ] || continue
+    case "$(rg_get "$f" state)" in ok) ran_ok=1 ;; running|failed) unfinished=1 ;; esac
+done
+if [ -f "$BRAINROT_DIR/$MP3" ]; then
+    if verdict="$(cd "$BRAINROT_DIR" && python3 audio_truth.py "$MP3" 2>&1)"; then
+        if [ "$ran_ok" = "1" ] || [ "$unfinished" = "0" ]; then exit 0; fi
+    else
+        bad_audio="$(printf '%s\n' "$verdict" | tail -1 | cut -c1-200)"
+        [ -n "$bad_audio" ] || bad_audio="audio check failed with no output"
+    fi
 fi
 
 # once <key> <summary> <raw>: alarm at most once per (day, key).
@@ -45,7 +61,6 @@ once() {
 
 alive_run=0
 problem_seen=0
-shopt -s nullglob
 for f in "$RG_DIR"/run-state-*.env; do
     [ "$(rg_get "$f" date)" = "$TODAY" ] || continue
     state="$(rg_get "$f" state)"; rid="$(rg_get "$f" run_id)"; pid="$(rg_get "$f" pid)"
@@ -71,6 +86,12 @@ for f in "$RG_DIR"/run-state-*.env; do
             fi ;;
     esac
 done
+
+# An MP3 with no listenable audio, and no run still working on it: say so now, not at the deadline.
+if [ -n "$bad_audio" ] && [ "$alive_run" = "0" ] && [ "$problem_seen" = "0" ]; then
+    problem_seen=1
+    once "bad-audio" "brainrot-radio: a playable episode for $TODAY has not shipped; the file failed its audio check — $bad_audio" "$MP3"
+fi
 
 # Nothing running and nothing shipped by the deadline: alarm once, whatever the reason.
 # (A failed/dead/hung run has already alarmed above — don't page twice for the same miss.)

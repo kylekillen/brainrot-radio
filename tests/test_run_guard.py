@@ -180,12 +180,43 @@ def test_watcher_does_not_double_page_a_failed_run_at_the_deadline(env):
 def test_watcher_is_quiet_once_the_episode_exists_or_outside_the_window(env):
     bdir, alarms, e = env
     (bdir / "output" / f"killen-time-{TODAY}.mp3").write_text("x")
-    _state_file(bdir, "r6", pid=999999)
+    _watch(e)                                        # hand-made episode, no run state
+    _state_file(bdir, "r6", pid=999999)              # died, but the recovery run shipped
+    _state_file(bdir, "r7", state="ok")
     _watch(e)
     assert _alarms(alarms) == []
     (bdir / "output" / f"killen-time-{TODAY}.mp3").unlink()
     _watch(e, WATCH_HOUR="15")
     assert _alarms(alarms) == []
+
+
+@pytest.mark.parametrize("state", ["running", "failed"])
+def test_watcher_alarms_when_a_run_ends_between_mix_and_publish(env, state):
+    bdir, alarms, e = env
+    (bdir / "output" / f"killen-time-{TODAY}.mp3").write_text("x")   # audible, never published
+    _state_file(bdir, "r8", state=state, pid=999999, step="Publishing...", reason="exit 1 at: Publishing...")
+    _watch(e, WATCH_HOUR="6")
+    _watch(e, WATCH_HOUR="8")
+    assert len(_alarms(alarms)) == 1
+
+
+def test_watcher_alarms_on_bad_audio_before_the_deadline_but_not_mid_mix(env):
+    bdir, alarms, e = env
+    (bdir / "audio_truth.py").write_text(
+        "import sys\nprint('audio-truth: SILENT — sandbox stub')\nsys.exit(1)\n")
+    (bdir / "output" / f"killen-time-{TODAY}.mp3").write_text("x")
+    p = subprocess.Popen(["sleep", "30"])
+    try:
+        _state_file(bdir, "r9", pid=p.pid)
+        _watch(e, WATCH_HOUR="6")
+        assert _alarms(alarms) == []                 # still being written
+    finally:
+        p.kill()
+    _state_file(bdir, "r9", state="ok")
+    _watch(e, WATCH_HOUR="6")
+    _watch(e, WATCH_HOUR="8")
+    (line,) = _alarms(alarms)
+    assert "SILENT" in line
 
 
 def test_watcher_ignores_yesterdays_state(env):
